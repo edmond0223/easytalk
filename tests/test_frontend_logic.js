@@ -121,3 +121,13 @@ console.log('frontend logic: all tests passed');
   assert.strictEqual(tidyCjk('다시 한 번'), '다시 한 번');
   console.log('cjk languages: all tests passed');
 }
+
+// 11. Persian / Vietnamese.
+{
+  const { langPair, countSentences } = require('../static/app.js');
+  assert.deepStrictEqual(langPair('zh', 'fa'), ['zh', 'fa']);
+  assert.deepStrictEqual(langPair('vi', 'en'), ['vi', 'en']);
+  assert.strictEqual(countSentences('سلام. حالتون چطوره؟'), 2);
+  assert.strictEqual(countSentences('Xin chào. Bạn khỏe không?'), 2);
+  console.log('fa/vi: all tests passed');
+}

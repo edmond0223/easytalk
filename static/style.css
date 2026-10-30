@@ -132,6 +132,7 @@ dialog textarea { width: 100%; font: 16px/1.5 ui-monospace, Menlo, monospace; pa
 .utt.me .big { font-size: 21px; font-weight: 650; color: var(--text); line-height: 1.4; margin-top: 4px; }
 .utt.me .small { font-size: 14px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
 .utt .big:empty, .utt .small:empty { display: none; }
+[dir="auto"]:dir(rtl) { text-align: right; }
 span.tag { cursor: default; }
 #phrases button.toggle { color: var(--muted); }
 #phrases button.toggle.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }

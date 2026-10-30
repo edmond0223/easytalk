@@ -22,36 +22,43 @@ const SCENE_DOMAIN = {
   daily: 'Everyday small talk in Canada',
 };
 
-const LANG_NAMES = { zh: '普通话', yue: '粤语', en: '英语', fr: '法语', ja: '日语', ko: '韩语' };
-const SPEECH_CODES = { zh: 'zh-CN', yue: 'zh-HK', en: 'en-CA', fr: 'fr-CA', ja: 'ja-JP', ko: 'ko-KR' };
+const LANG_NAMES = { zh: '普通话', yue: '粤语', en: '英语', fr: '法语', ja: '日语', ko: '韩语', fa: '波斯语', vi: '越南语' };
+const SPEECH_CODES = { zh: 'zh-CN', yue: 'zh-HK', en: 'en-CA', fr: 'fr-CA', ja: 'ja-JP', ko: 'ko-KR', fa: 'fa-IR', vi: 'vi-VN' };
 // Soniox has no separate Cantonese code: its Chinese model hears Cantonese too.
-const SONIOX_CODE = { zh: 'zh', yue: 'zh', en: 'en', fr: 'fr', ja: 'ja', ko: 'ko' };
+const SONIOX_CODE = { zh: 'zh', yue: 'zh', en: 'en', fr: 'fr', ja: 'ja', ko: 'ko', fa: 'fa', vi: 'vi' };
 // Soniox read-aloud has no Cantonese voice; the browser's Hong Kong voice is used instead.
-const SONIOX_VOICE = { zh: true, yue: false, en: true, fr: true, ja: true, ko: true };
+const SONIOX_VOICE = { zh: true, yue: false, en: true, fr: true, ja: true, ko: true, fa: true, vi: true };
 const NO_SPACES = { zh: true, yue: true, ja: true };
 
 // Quick phrases: [label in my language, what to say in theirs], per language.
 const PHRASES = [
   { zh: ['请再说一遍', '不好意思，能再说一遍吗？'], yue: ['再講一次', '唔好意思，可唔可以再講一次？'],
     en: ['Say again', 'Sorry, could you say that again?'], fr: ['Répéter', "Pardon, pouvez-vous répéter, s'il vous plaît ?"],
-    ja: ['もう一度', 'すみません、もう一度言っていただけますか？'], ko: ['다시 한 번', '죄송한데, 다시 한 번 말씀해 주시겠어요?'] },
+    ja: ['もう一度', 'すみません、もう一度言っていただけますか？'], ko: ['다시 한 번', '죄송한데, 다시 한 번 말씀해 주시겠어요?'],
+    fa: ['تکرار', 'ببخشید، میشه دوباره بگید؟'], vi: ['Nói lại', 'Xin lỗi, bạn có thể nói lại được không?'] },
   { zh: ['请说慢一点', '能说慢一点吗？'], yue: ['講慢啲', '可唔可以講慢少少？'],
     en: ['Slower', 'Could you speak a little slower, please?'], fr: ['Plus lentement', "Pourriez-vous parler un peu plus lentement, s'il vous plaît ?"],
-    ja: ['ゆっくり', 'もう少しゆっくり話していただけますか？'], ko: ['천천히', '조금 천천히 말씀해 주시겠어요?'] },
+    ja: ['ゆっくり', 'もう少しゆっくり話していただけますか？'], ko: ['천천히', '조금 천천히 말씀해 주시겠어요?'],
+    fa: ['آهسته‌تر', 'میشه یه کم آهسته‌تر صحبت کنید؟'], vi: ['Chậm hơn', 'Bạn có thể nói chậm hơn một chút được không?'] },
   { zh: ['让我想一下', '让我想一下。'], yue: ['等我諗吓', '等我諗一諗先。'],
     en: ['Let me think', 'Let me think for a second.'], fr: ['Je réfléchis', 'Laissez-moi réfléchir une seconde.'],
-    ja: ['考えます', '少し考えさせてください。'], ko: ['잠깐만요', '잠깐 생각 좀 해 볼게요.'] },
+    ja: ['考えます', '少し考えさせてください。'], ko: ['잠깐만요', '잠깐 생각 좀 해 볼게요.'],
+    fa: ['فکر کنم', 'یه لحظه بذارید فکر کنم.'], vi: ['Để tôi nghĩ', 'Để tôi nghĩ một chút.'] },
   { zh: ['说简单一点', '不好意思，我的中文不太好，能说简单一点吗？'], yue: ['講簡單啲', '唔好意思，我廣東話唔係好好，可唔可以講簡單啲？'],
     en: ['Simpler', "Sorry, my English isn't great. Could you say it more simply?"],
     fr: ['Plus simple', "Désolé, mon français n'est pas très bon. Pourriez-vous le dire plus simplement ?"],
     ja: ['簡単に', 'すみません、日本語があまり得意ではないので、もう少し簡単に言っていただけますか？'],
-    ko: ['쉽게', '죄송해요, 한국어를 잘 못해서요. 좀 더 쉽게 말씀해 주시겠어요?'] },
+    ko: ['쉽게', '죄송해요, 한국어를 잘 못해서요. 좀 더 쉽게 말씀해 주시겠어요?'],
+    fa: ['ساده‌تر', 'ببخشید، فارسیم خیلی خوب نیست. میشه ساده‌تر بگید؟'],
+    vi: ['Đơn giản hơn', 'Xin lỗi, tiếng Việt của tôi chưa tốt. Bạn có thể nói đơn giản hơn được không?'] },
   { zh: ['能写下来吗', '能帮我写下来吗？'], yue: ['寫低佢', '可唔可以幫我寫低？'],
     en: ['Write it down', 'Could you write that down for me, please?'], fr: ['Par écrit', "Pourriez-vous me l'écrire, s'il vous plaît ?"],
-    ja: ['書いて', '書いていただけますか？'], ko: ['써 주세요', '적어 주실 수 있나요?'] },
+    ja: ['書いて', '書いていただけますか？'], ko: ['써 주세요', '적어 주실 수 있나요?'],
+    fa: ['بنویسید', 'میشه لطفاً برام بنویسیدش؟'], vi: ['Viết ra', 'Bạn có thể viết ra giúp tôi được không?'] },
   { zh: ['我明白了', '好的，我明白了，谢谢。'], yue: ['我明白', '好，我明白喇，唔該晒。'],
     en: ['I understand', 'Okay, I understand. Thank you.'], fr: ['Je comprends', "D'accord, je comprends. Merci."],
-    ja: ['わかりました', 'わかりました。ありがとうございます。'], ko: ['알겠습니다', '네, 알겠습니다. 감사합니다.'] },
+    ja: ['わかりました', 'わかりました。ありがとうございます。'], ko: ['알겠습니다', '네, 알겠습니다. 감사합니다.'],
+    fa: ['فهمیدم', 'باشه، فهمیدم. ممنون.'], vi: ['Tôi hiểu rồi', 'Vâng, tôi hiểu rồi. Cảm ơn bạn.'] },
 ];
 
 // Two languages can be paired only if Soniox can tell them apart (not 普通话 + 粤语).
@@ -68,7 +75,7 @@ function langPair(mine, theirs) {
 
 // Sentence ends, used to line translations up with their originals.
 function countSentences(text) {
-  const re = /[。？！]+|[.?!…]+(?=\s|$|["')\]»])/g;
+  const re = /[。？！]+|[.?!…؟]+(?=\s|$|["')\]»])/g;
   return (String(text).match(re) || []).length;
 }
 
@@ -410,7 +417,7 @@ if (typeof document !== 'undefined') {
         const small = htmlIn(u, state.theirs);
         if (!big && !small) continue;
         const who = speakers.size > 1 ? `<div class="who">${escapeHtml(speakerName(u.speaker))}</div>` : '';
-        html += `<div class="para">${who}<div class="zh">${big}</div><div class="en">${small}</div></div>`;
+        html += `<div class="para">${who}<div class="zh" dir="auto">${big}</div><div class="en" dir="auto">${small}</div></div>`;
       }
     }
     for (const u of lecture ? [] : shown) {
@@ -427,8 +434,8 @@ if (typeof document !== 'undefined') {
       // The other person's words: their language small, mine big.
       // My words: their language big (to show or play to them), mine small.
       html += `<div class="utt ${isMe ? 'me' : 'them'}"><div class="utt-head">${tag}${say}</div>`
-        + (isMe ? `<div class="big">${inTheirs}</div><div class="small">${inMine}</div>`
-                : `<div class="en">${inTheirs}</div><div class="zh">${inMine}</div>`)
+        + (isMe ? `<div class="big" dir="auto">${inTheirs}</div><div class="small" dir="auto">${inMine}</div>`
+                : `<div class="en" dir="auto">${inTheirs}</div><div class="zh" dir="auto">${inMine}</div>`)
         + '</div>';
     }
     let list = box.querySelector('.list');
@@ -517,7 +524,7 @@ if (typeof document !== 'undefined') {
             const b = document.createElement('button');
             b.className = 'sug';
             b.dataset.en = ev.en;
-            b.innerHTML = `<div class="en">${escapeHtml(ev.en)}</div><div class="zh">${escapeHtml(ev.zh || '')}</div>`;
+            b.innerHTML = `<div class="en" dir="auto">${escapeHtml(ev.en)}</div><div class="zh" dir="auto">${escapeHtml(ev.zh || '')}</div>`;
             list.appendChild(b);
             if (got === 1) $('suggest-meta').textContent = `${(ev.ms / 1000).toFixed(1)}s`;
           } else if (ev.type === 'done') {

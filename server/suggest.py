@@ -20,6 +20,8 @@ LANGS: dict[str, str] = {
     "fr": "Canadian French",
     "ja": "Japanese",
     "ko": "Korean",
+    "fa": "Persian (Farsi, as spoken in Iran)",
+    "vi": "Vietnamese",
 }
 
 # Soniox hears Mandarin and Cantonese with one Chinese model, so they cannot be paired.

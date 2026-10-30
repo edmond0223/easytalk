@@ -82,7 +82,7 @@ struct Utterance: Identifiable, Equatable {
 
 /// Sentence ends, used to line translations up with their originals.
 func countSentences(_ text: String, chinese: Bool = false) -> Int {
-    let pattern = "[。？！]+|[.?!…]+(?=\\s|$|[\"')\\]»])"
+    let pattern = "[。？！]+|[.?!…؟]+(?=\\s|$|[\"')\\]»])"
     guard let re = try? NSRegularExpression(pattern: pattern) else { return 0 }
     return re.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
 }

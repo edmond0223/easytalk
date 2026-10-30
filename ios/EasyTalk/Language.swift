@@ -2,7 +2,7 @@ import Foundation
 
 /// Languages EasyTalk can listen to, translate and speak.
 enum Lang: String, CaseIterable, Identifiable {
-    case zh, yue, en, fr, ja, ko
+    case zh, yue, en, fr, ja, ko, fa, vi
 
     var id: String { rawValue }
 
@@ -15,6 +15,8 @@ enum Lang: String, CaseIterable, Identifiable {
         case .fr: return "法语"
         case .ja: return "日语"
         case .ko: return "韩语"
+        case .fa: return "波斯语"
+        case .vi: return "越南语"
         }
     }
 
@@ -27,6 +29,8 @@ enum Lang: String, CaseIterable, Identifiable {
         case .fr: return "Canadian French"
         case .ja: return "Japanese"
         case .ko: return "Korean"
+        case .fa: return "Persian (Farsi, as spoken in Iran)"
+        case .vi: return "Vietnamese"
         }
     }
 
@@ -45,11 +49,16 @@ enum Lang: String, CaseIterable, Identifiable {
         case .fr: return "fr-CA"
         case .ja: return "ja-JP"
         case .ko: return "ko-KR"
+        case .fa: return "fa-IR"
+        case .vi: return "vi-VN"
         }
     }
 
     /// Written without spaces between words.
     var noSpaces: Bool { self == .zh || self == .yue || self == .ja }
+
+    /// Written right to left.
+    var rightToLeft: Bool { self == .fa }
 
     /// Two languages can be paired only if Soniox can tell them apart.
     func canPair(with other: Lang) -> Bool { sonioxCode != other.sonioxCode }
@@ -83,6 +92,8 @@ struct Phrase: Identifiable {
             .fr: ("Répéter", "Pardon, pouvez-vous répéter, s'il vous plaît ?"),
             .ja: ("もう一度", "すみません、もう一度言っていただけますか？"),
             .ko: ("다시 한 번", "죄송한데, 다시 한 번 말씀해 주시겠어요?"),
+            .fa: ("تکرار", "ببخشید، میشه دوباره بگید؟"),
+            .vi: ("Nói lại", "Xin lỗi, bạn có thể nói lại được không?"),
         ]),
         Phrase(id: 2, texts: [
             .zh: ("请说慢一点", "能说慢一点吗？"),
@@ -91,6 +102,8 @@ struct Phrase: Identifiable {
             .fr: ("Plus lentement", "Pourriez-vous parler un peu plus lentement, s'il vous plaît ?"),
             .ja: ("ゆっくり", "もう少しゆっくり話していただけますか？"),
             .ko: ("천천히", "조금 천천히 말씀해 주시겠어요?"),
+            .fa: ("آهسته‌تر", "میشه یه کم آهسته‌تر صحبت کنید؟"),
+            .vi: ("Chậm hơn", "Bạn có thể nói chậm hơn một chút được không?"),
         ]),
         Phrase(id: 3, texts: [
             .zh: ("让我想一下", "让我想一下。"),
@@ -99,6 +112,8 @@ struct Phrase: Identifiable {
             .fr: ("Je réfléchis", "Laissez-moi réfléchir une seconde."),
             .ja: ("考えます", "少し考えさせてください。"),
             .ko: ("잠깐만요", "잠깐 생각 좀 해 볼게요."),
+            .fa: ("فکر کنم", "یه لحظه بذارید فکر کنم."),
+            .vi: ("Để tôi nghĩ", "Để tôi nghĩ một chút."),
         ]),
         Phrase(id: 4, texts: [
             .zh: ("说简单一点", "不好意思，我的中文不太好，能说简单一点吗？"),
@@ -107,6 +122,8 @@ struct Phrase: Identifiable {
             .fr: ("Plus simple", "Désolé, mon français n'est pas très bon. Pourriez-vous le dire plus simplement ?"),
             .ja: ("簡単に", "すみません、日本語があまり得意ではないので、もう少し簡単に言っていただけますか？"),
             .ko: ("쉽게", "죄송해요, 한국어를 잘 못해서요. 좀 더 쉽게 말씀해 주시겠어요?"),
+            .fa: ("ساده‌تر", "ببخشید، فارسیم خیلی خوب نیست. میشه ساده‌تر بگید؟"),
+            .vi: ("Đơn giản hơn", "Xin lỗi, tiếng Việt của tôi chưa tốt. Bạn có thể nói đơn giản hơn được không?"),
         ]),
         Phrase(id: 5, texts: [
             .zh: ("能写下来吗", "能帮我写下来吗？"),
@@ -115,6 +132,8 @@ struct Phrase: Identifiable {
             .fr: ("Par écrit", "Pourriez-vous me l'écrire, s'il vous plaît ?"),
             .ja: ("書いて", "書いていただけますか？"),
             .ko: ("써 주세요", "적어 주실 수 있나요?"),
+            .fa: ("بنویسید", "میشه لطفاً برام بنویسیدش؟"),
+            .vi: ("Viết ra", "Bạn có thể viết ra giúp tôi được không?"),
         ]),
         Phrase(id: 6, texts: [
             .zh: ("我明白了", "好的，我明白了，谢谢。"),
@@ -123,6 +142,8 @@ struct Phrase: Identifiable {
             .fr: ("Je comprends", "D'accord, je comprends. Merci."),
             .ja: ("わかりました", "わかりました。ありがとうございます。"),
             .ko: ("알겠습니다", "네, 알겠습니다. 감사합니다."),
+            .fa: ("فهمیدم", "باشه، فهمیدم. ممنون."),
+            .vi: ("Tôi hiểu rồi", "Vâng, tôi hiểu rồi. Cảm ơn bạn."),
         ]),
     ]
 }

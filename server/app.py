@@ -325,7 +325,7 @@ async def tts(request: Request) -> Response:
         body = {}
     text = " ".join(str((body or {}).get("text") or "").split())[:TTS_MAX_CHARS]
     lang = str((body or {}).get("lang") or "en")
-    if lang not in ("zh", "en", "fr", "ja", "ko"):
+    if lang not in ("zh", "en", "fr", "ja", "ko", "fa", "vi"):
         lang = "en"
     if not text:
         raise HTTPException(status_code=400, detail="没有要朗读的内容")

@@ -245,16 +245,20 @@ struct BubbleView: View {
             if isMe {
                 if !primary.isEmpty {
                     Text(primary).font(.system(size: 21, weight: .semibold))
+                        .autoDirection(primary)
                 }
                 if !secondary.isEmpty {
                     Text(secondary).font(.footnote).foregroundStyle(.secondary)
+                        .autoDirection(secondary)
                 }
             } else {
                 if !secondary.isEmpty {
                     Text(secondary).font(.subheadline).foregroundStyle(Color.englishText)
+                        .autoDirection(secondary)
                 }
                 if !primary.isEmpty {
                     Text(primary).font(.system(size: 23, weight: .semibold))
+                        .autoDirection(primary)
                 }
             }
         }
@@ -284,11 +288,13 @@ struct ParagraphView: View {
             }
             if !big.isEmpty {
                 Text(big).font(.system(size: fontSize, weight: .semibold))
+                    .autoDirection(big)
             }
             if !mineOnly, !small.isEmpty {
                 Text(small)
                     .font(.system(size: fontSize * 0.62))
                     .foregroundStyle(Color.englishText)
+                    .autoDirection(small)
             }
             Divider().padding(.top, 6)
         }
@@ -404,4 +410,32 @@ extension Color {
             ? UIColor(red: 0.53, green: 0.80, blue: 1.00, alpha: 1)   // #87CCFF
             : UIColor(red: 0.07, green: 0.33, blue: 0.75, alpha: 1)   // #1254BF
     })
+}
+
+/// Right-aligns text written in a right-to-left script (Persian).
+struct AutoDirection: ViewModifier {
+    let rtl: Bool
+    func body(content: Content) -> some View {
+        content
+            .multilineTextAlignment(rtl ? .trailing : .leading)
+            .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
+    }
+}
+
+extension View {
+    /// Right-aligns the view when `text` is written mostly in Arabic script (Persian).
+    func autoDirection(_ text: String) -> some View {
+        modifier(AutoDirection(rtl: isRightToLeft(text)))
+    }
+}
+
+func isRightToLeft(_ text: String) -> Bool {
+    var rtl = 0, ltr = 0
+    for s in text.unicodeScalars {
+        switch s.value {
+        case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF: rtl += 1
+        default: if s.properties.isAlphabetic { ltr += 1 }
+        }
+    }
+    return rtl > ltr
 }

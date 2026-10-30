@@ -304,4 +304,6 @@ def test_tts_language(client, monkeypatch):
     login(client)
     client.post("/api/tts", json={"text": "Merci", "lang": "fr"})
     client.post("/api/tts", json={"text": "Merci", "lang": "en"})
-    assert [c["language"] for c in calls] == ["fr", "en"]
+    client.post("/api/tts", json={"text": "سلام", "lang": "fa"})
+    client.post("/api/tts", json={"text": "Xin chào", "lang": "vi"})
+    assert [c["language"] for c in calls] == ["fr", "en", "fa", "vi"]
