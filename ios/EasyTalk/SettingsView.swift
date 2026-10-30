@@ -40,13 +40,17 @@ struct SettingsView: View {
                 } header: {
                     Text("语言")
                 } footer: {
-                    Text("对方说的话翻译成我的语言；我说的话翻译成对方的语言，并可以自动朗读。")
+                    Text("对方说的话翻译成我的语言；我说的话翻译成对方的语言，并可以自动朗读。普通话和粤语不能互相搭配（语音识别把两者都当作中文）。粤语朗读用 iPhone 自带的粤语声音。")
                 }
                 .onChange(of: myLang) { old, new in
-                    if new == theirLang { theirLang = old }
+                    if let a = Lang(rawValue: new), let b = Lang(rawValue: theirLang), !a.canPair(with: b) {
+                        theirLang = old
+                    }
                 }
                 .onChange(of: theirLang) { old, new in
-                    if new == myLang { myLang = old }
+                    if let a = Lang(rawValue: new), let b = Lang(rawValue: myLang), !a.canPair(with: b) {
+                        myLang = old
+                    }
                 }
 
                 Section {

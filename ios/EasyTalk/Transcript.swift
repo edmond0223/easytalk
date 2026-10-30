@@ -75,7 +75,7 @@ struct Utterance: Identifiable, Equatable {
     /// Soniox puts spaces between Chinese clauses ("出来， 而且"); remove them.
     static func tidyChinese(_ s: String) -> String {
         s.replacingOccurrences(
-            of: "([\\u3000-\\u303f\\uff00-\\uffef\\u4e00-\\u9fff])\\s+(?=[\\u3000-\\u303f\\uff00-\\uffef\\u4e00-\\u9fff“‘（《])",
+            of: "([\\u3000-\\u30ff\\uff00-\\uffef\\u4e00-\\u9fff])\\s+(?=[\\u3000-\\u30ff\\uff00-\\uffef\\u4e00-\\u9fff“‘（《「])",
             with: "$1", options: .regularExpression)
     }
 }

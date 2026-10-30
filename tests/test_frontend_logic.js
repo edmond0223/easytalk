@@ -108,3 +108,16 @@ console.log('frontend logic: all tests passed');
   assert.deepStrictEqual(langPair('xx', 'fr'), ['zh', 'fr']);
   console.log('language logic: all tests passed');
 }
+
+// 10. Cantonese / Japanese / Korean.
+{
+  const { langPair, canPair, tidyCjk } = require('../static/app.js');
+  assert.strictEqual(canPair('zh', 'yue'), false);
+  assert.strictEqual(canPair('yue', 'en'), true);
+  assert.deepStrictEqual(langPair('zh', 'yue'), ['zh', 'en']);
+  assert.deepStrictEqual(langPair('yue', 'zh'), ['yue', 'en']);
+  assert.deepStrictEqual(langPair('ko', 'ja'), ['ko', 'ja']);
+  assert.strictEqual(tidyCjk('すみません、 もう一度'), 'すみません、もう一度');
+  assert.strictEqual(tidyCjk('다시 한 번'), '다시 한 번');
+  console.log('cjk languages: all tests passed');
+}

@@ -70,6 +70,15 @@ final class Speaker {
     }
 
     private func play(_ text: String, lang: Lang, generation gen: Int) async {
+        if !lang.sonioxVoice {
+            // e.g. Cantonese: go straight to the iPhone voice.
+            if !recording {
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                try? AVAudioSession.sharedInstance().setActive(true)
+            }
+            speakWithSystemVoice(text, lang: lang)
+            return
+        }
         let session = AVAudioSession.sharedInstance()
         if !recording {
             try? session.setCategory(.playback, mode: .spokenAudio)
@@ -85,12 +94,16 @@ final class Speaker {
             if !p.play() { throw URLError(.cannotDecodeContentData) }
         } catch {
             guard gen == generation else { return }
-            let u = AVSpeechUtterance(string: text)
-            u.voice = AVSpeechSynthesisVoice(language: lang.speechCode)
-            u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95
-            micMuted.value = recording
-            synth.speak(u)
+            speakWithSystemVoice(text, lang: lang)
         }
+    }
+
+    private func speakWithSystemVoice(_ text: String, lang: Lang) {
+        let u = AVSpeechUtterance(string: text)
+        u.voice = AVSpeechSynthesisVoice(language: lang.speechCode)
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * 0.95
+        micMuted.value = recording
+        synth.speak(u)
     }
 
     private func fetch(_ text: String, lang: Lang) async throws -> Data {
@@ -105,7 +118,7 @@ final class Speaker {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 20
         req.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": "tts-rt-v2", "language": lang.rawValue, "voice": "Adrian",
+            "model": "tts-rt-v2", "language": lang.sonioxCode, "voice": "Adrian",
             "audio_format": "mp3", "text": String(text.prefix(300)),
         ])
         let (data, resp) = try await URLSession.shared.data(for: req)

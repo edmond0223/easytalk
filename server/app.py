@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import chatgpt_plan as cp
 from .keychain import PASSCODE_ACCOUNT, SONIOX_ACCOUNT, KeychainError, read_secret
-from .suggest import (SCENES, build_polish_text, build_user_text, instructions, lang_pair,
+from .suggest import (LANGS, SCENES, build_polish_text, build_user_text, instructions, lang_pair,
                       parse_line, polish_instructions)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,7 +325,7 @@ async def tts(request: Request) -> Response:
         body = {}
     text = " ".join(str((body or {}).get("text") or "").split())[:TTS_MAX_CHARS]
     lang = str((body or {}).get("lang") or "en")
-    if lang not in ("zh", "en", "fr"):
+    if lang not in ("zh", "en", "fr", "ja", "ko"):
         lang = "en"
     if not text:
         raise HTTPException(status_code=400, detail="没有要朗读的内容")
@@ -361,7 +361,7 @@ async def polish(request: Request) -> JSONResponse:
     if not text:
         raise HTTPException(status_code=400, detail="没有要翻译的内容")
     source, target = str(body.get("source") or "en"), str(body.get("target") or "zh")
-    if source not in ("zh", "en", "fr") or target not in ("zh", "en", "fr") or source == target:
+    if source not in LANGS or target not in LANGS or source == target:
         raise HTTPException(status_code=400, detail="语言不对")
     setting = " ".join(str(body.get("setting") or "Everyday conversation in Canada.").split())[:300]
     glossary = body.get("glossary") if isinstance(body.get("glossary"), list) else []

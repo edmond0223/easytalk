@@ -249,6 +249,11 @@ def test_suggest_language_pair(client, monkeypatch):
                                           "turns": [{"who": "them", "text": "Vous restez ce soir ?"}]})
     assert "in Canadian French" in seen["instructions"]
     assert sse_events(r.text)[0]["en"] == "Oui, d'accord."
+    # Mandarin + Cantonese cannot be paired
+    client.post("/api/suggest", json={"mine": "zh", "theirs": "yue", "turns": []})
+    assert "in Canadian English" in seen["instructions"]
+    client.post("/api/suggest", json={"mine": "zh", "theirs": "ja", "turns": []})
+    assert "in Japanese" in seen["instructions"]
     # bad codes fall back to zh / en
     client.post("/api/suggest", json={"mine": "xx", "theirs": "xx", "turns": []})
     assert "Write exactly 3 replies ME could say next, in Canadian English" in seen["instructions"]
@@ -275,6 +280,8 @@ def test_polish(client, monkeypatch):
     assert "TRANSLATE:\nIt started getting windy" in seen["user_text"]
     assert "OHIP = 安省医保" in seen["user_text"] and "We went to the beach." in seen["user_text"]
     assert client.post("/api/polish", json={"text": "hi", "source": "en", "target": "en"}).status_code == 400
+    r = client.post("/api/polish", json={"text": "Bonjour", "source": "fr", "target": "yue"})
+    assert r.status_code == 200 and "Cantonese" in seen["instructions"]
 
 
 def test_tts_language(client, monkeypatch):

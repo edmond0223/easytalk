@@ -233,6 +233,9 @@ final class TalkSession {
             general = [["key": "domain", "value": scene.domain]]
         }
         general.append(["key": "location", "value": "Mississauga, Ontario, Canada"])
+        if mine == .yue || theirs == .yue {
+            general.append(["key": "chinese_variety", "value": "The Chinese speech is Cantonese (Hong Kong)"])
+        }
         var context: [String: Any] = ["general": general]
         let parsed = parseTerms(defaults.string(forKey: Prefs.terms) ?? "")
         if !parsed.terms.isEmpty { context["terms"] = parsed.terms }
@@ -243,12 +246,12 @@ final class TalkSession {
             "audio_format": "pcm_s16le",
             "sample_rate": 16000,
             "num_channels": 1,
-            "language_hints": [theirs.rawValue, mine.rawValue],
+            "language_hints": [theirs.sonioxCode, mine.sonioxCode],
             "enable_language_identification": true,
             "enable_speaker_diarization": true,
             "enable_endpoint_detection": true,
             "max_endpoint_delay_ms": 1500,
-            "translation": ["type": "two_way", "language_a": theirs.rawValue, "language_b": mine.rawValue],
+            "translation": ["type": "two_way", "language_a": theirs.sonioxCode, "language_b": mine.sonioxCode],
             "context": context,
         ]
         if mode == .lecture {
@@ -357,7 +360,7 @@ final class TalkSession {
                         out += delta
                     }
                     var text = out.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if target == .zh { text = Utterance.tidyChinese(text) }
+                    if target.noSpaces { text = Utterance.tidyChinese(text) }
                     if !text.isEmpty, self?.polishing.contains(key) == true {
                         self?.polishedLang[key] = target
                         self?.polished[key] = text
@@ -384,7 +387,8 @@ final class TalkSession {
         guard Prefs.suggestionsOn else { return }
         let turns = conversationTurns()
         guard let last = turns.last, !last.isMe,
-              last.text.split(whereSeparator: \.isWhitespace).count >= 2 else { return }
+              last.text.split(whereSeparator: \.isWhitespace).count >= 2
+                || last.text.filter({ $0.isLetter }).count >= 3 else { return }
         let key = "\(turns.count)|\(last.text)"
         guard key != lastSuggestKey else { return }
         lastSuggestKey = key
@@ -472,8 +476,24 @@ final class TalkSession {
         }
     }
 
+    /// Soniox reports language codes ("zh" also for Cantonese); turn them into our languages.
+    private func remap(_ votes: [String: Int]) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for (code, n) in votes {
+            let key = code == mine.sonioxCode ? mine.rawValue
+                : code == theirs.sonioxCode ? theirs.rawValue : code
+            out[key, default: 0] += n
+        }
+        return out
+    }
+
     private func rebuild() {
-        utterances = buildUtterances(finals + nonFinals)
+        utterances = buildUtterances(finals + nonFinals).map {
+            var u = $0
+            u.langVotes = remap(u.langVotes)
+            u.transVotes = remap(u.transVotes)
+            return u
+        }
         for u in utterances where speakerNumbers[u.speaker] == nil {
             speakerNumbers[u.speaker] = speakerNumbers.count + 1
         }

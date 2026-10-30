@@ -15,16 +15,26 @@ SCENES: dict[str, str] = {
 
 LANGS: dict[str, str] = {
     "zh": "Simplified Chinese (Mandarin)",
+    "yue": "Cantonese (Hong Kong style, written in Traditional Chinese characters)",
     "en": "Canadian English",
     "fr": "Canadian French",
+    "ja": "Japanese",
+    "ko": "Korean",
 }
+
+# Soniox hears Mandarin and Cantonese with one Chinese model, so they cannot be paired.
+SONIOX_CODE = {"yue": "zh"}
+
+
+def can_pair(a: str, b: str) -> bool:
+    return SONIOX_CODE.get(a, a) != SONIOX_CODE.get(b, b)
 
 
 def lang_pair(mine: object, theirs: object) -> tuple[str, str]:
     """Validated (mine, theirs) language codes; defaults zh / en."""
     m = mine if mine in LANGS else "zh"
     t = theirs if theirs in LANGS else "en"
-    if t == m:
+    if not can_pair(m, t):
         t = "zh" if m == "en" else "en"
     return m, t  # type: ignore[return-value]
 

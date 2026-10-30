@@ -22,30 +22,45 @@ const SCENE_DOMAIN = {
   daily: 'Everyday small talk in Canada',
 };
 
-const LANG_NAMES = { zh: '中文', en: '英语', fr: '法语' };
-const SPEECH_CODES = { zh: 'zh-CN', en: 'en-CA', fr: 'fr-CA' };
+const LANG_NAMES = { zh: '普通话', yue: '粤语', en: '英语', fr: '法语', ja: '日语', ko: '韩语' };
+const SPEECH_CODES = { zh: 'zh-CN', yue: 'zh-HK', en: 'en-CA', fr: 'fr-CA', ja: 'ja-JP', ko: 'ko-KR' };
+// Soniox has no separate Cantonese code: its Chinese model hears Cantonese too.
+const SONIOX_CODE = { zh: 'zh', yue: 'zh', en: 'en', fr: 'fr', ja: 'ja', ko: 'ko' };
+// Soniox read-aloud has no Cantonese voice; the browser's Hong Kong voice is used instead.
+const SONIOX_VOICE = { zh: true, yue: false, en: true, fr: true, ja: true, ko: true };
+const NO_SPACES = { zh: true, yue: true, ja: true };
 
 // Quick phrases: [label in my language, what to say in theirs], per language.
 const PHRASES = [
-  { zh: ['请再说一遍', '不好意思，能再说一遍吗？'], en: ['Say again', 'Sorry, could you say that again?'],
-    fr: ['Répéter', "Pardon, pouvez-vous répéter, s'il vous plaît ?"] },
-  { zh: ['请说慢一点', '能说慢一点吗？'], en: ['Slower', 'Could you speak a little slower, please?'],
-    fr: ['Plus lentement', "Pourriez-vous parler un peu plus lentement, s'il vous plaît ?"] },
-  { zh: ['让我想一下', '让我想一下。'], en: ['Let me think', 'Let me think for a second.'],
-    fr: ['Je réfléchis', 'Laissez-moi réfléchir une seconde.'] },
-  { zh: ['说简单一点', '不好意思，我的中文不太好，能说简单一点吗？'],
+  { zh: ['请再说一遍', '不好意思，能再说一遍吗？'], yue: ['再講一次', '唔好意思，可唔可以再講一次？'],
+    en: ['Say again', 'Sorry, could you say that again?'], fr: ['Répéter', "Pardon, pouvez-vous répéter, s'il vous plaît ?"],
+    ja: ['もう一度', 'すみません、もう一度言っていただけますか？'], ko: ['다시 한 번', '죄송한데, 다시 한 번 말씀해 주시겠어요?'] },
+  { zh: ['请说慢一点', '能说慢一点吗？'], yue: ['講慢啲', '可唔可以講慢少少？'],
+    en: ['Slower', 'Could you speak a little slower, please?'], fr: ['Plus lentement', "Pourriez-vous parler un peu plus lentement, s'il vous plaît ?"],
+    ja: ['ゆっくり', 'もう少しゆっくり話していただけますか？'], ko: ['천천히', '조금 천천히 말씀해 주시겠어요?'] },
+  { zh: ['让我想一下', '让我想一下。'], yue: ['等我諗吓', '等我諗一諗先。'],
+    en: ['Let me think', 'Let me think for a second.'], fr: ['Je réfléchis', 'Laissez-moi réfléchir une seconde.'],
+    ja: ['考えます', '少し考えさせてください。'], ko: ['잠깐만요', '잠깐 생각 좀 해 볼게요.'] },
+  { zh: ['说简单一点', '不好意思，我的中文不太好，能说简单一点吗？'], yue: ['講簡單啲', '唔好意思，我廣東話唔係好好，可唔可以講簡單啲？'],
     en: ['Simpler', "Sorry, my English isn't great. Could you say it more simply?"],
-    fr: ['Plus simple', "Désolé, mon français n'est pas très bon. Pourriez-vous le dire plus simplement ?"] },
-  { zh: ['能写下来吗', '能帮我写下来吗？'], en: ['Write it down', 'Could you write that down for me, please?'],
-    fr: ['Par écrit', "Pourriez-vous me l'écrire, s'il vous plaît ?"] },
-  { zh: ['我明白了', '好的，我明白了，谢谢。'], en: ['I understand', 'Okay, I understand. Thank you.'],
-    fr: ['Je comprends', "D'accord, je comprends. Merci."] },
+    fr: ['Plus simple', "Désolé, mon français n'est pas très bon. Pourriez-vous le dire plus simplement ?"],
+    ja: ['簡単に', 'すみません、日本語があまり得意ではないので、もう少し簡単に言っていただけますか？'],
+    ko: ['쉽게', '죄송해요, 한국어를 잘 못해서요. 좀 더 쉽게 말씀해 주시겠어요?'] },
+  { zh: ['能写下来吗', '能帮我写下来吗？'], yue: ['寫低佢', '可唔可以幫我寫低？'],
+    en: ['Write it down', 'Could you write that down for me, please?'], fr: ['Par écrit', "Pourriez-vous me l'écrire, s'il vous plaît ?"],
+    ja: ['書いて', '書いていただけますか？'], ko: ['써 주세요', '적어 주실 수 있나요?'] },
+  { zh: ['我明白了', '好的，我明白了，谢谢。'], yue: ['我明白', '好，我明白喇，唔該晒。'],
+    en: ['I understand', 'Okay, I understand. Thank you.'], fr: ['Je comprends', "D'accord, je comprends. Merci."],
+    ja: ['わかりました', 'わかりました。ありがとうございます。'], ko: ['알겠습니다', '네, 알겠습니다. 감사합니다.'] },
 ];
+
+// Two languages can be paired only if Soniox can tell them apart (not 普通话 + 粤语).
+function canPair(a, b) { return SONIOX_CODE[a] !== SONIOX_CODE[b]; }
 
 function langPair(mine, theirs) {
   const m = LANG_NAMES[mine] ? mine : 'zh';
   let t = LANG_NAMES[theirs] ? theirs : 'en';
-  if (t === m) t = m === 'en' ? 'zh' : 'en';
+  if (!canPair(t, m)) t = m === 'en' ? 'zh' : 'en';
   return [m, t];
 }
 
@@ -173,7 +188,7 @@ function markNumbers(raw) {
 
 // Soniox puts spaces between Chinese clauses ("出来， 而且"); drop spaces
 // that sit between Chinese characters or after Chinese punctuation.
-const CJK_SPACE_RE = /([\u3000-\u303f\uff00-\uffef\u4e00-\u9fff])\s+(?=[\u3000-\u303f\uff00-\uffef\u4e00-\u9fff“‘（《])/g;
+const CJK_SPACE_RE = /([\u3000-\u30ff\uff00-\uffef\u4e00-\u9fff])\s+(?=[\u3000-\u30ff\uff00-\uffef\u4e00-\u9fff“‘（《「])/g;
 function tidyCjk(text) {
   return text.replace(CJK_SPACE_RE, '$1');
 }
@@ -221,7 +236,7 @@ function renderParts(parts, { unsure = false, cjk = false } = {}) {
 
 if (typeof module !== 'undefined') {
   module.exports = { buildUtterances, plainText, renderParts, markNumbers, escapeHtml, parseTerms, tidyCjk,
-    countSentences, langPair };
+    countSentences, langPair, canPair };
 }
 
 /* ------------------------------------------------------------------ app */
@@ -270,7 +285,18 @@ if (typeof document !== 'undefined') {
   /* ---------- languages ---------- */
 
   function utKey(u) { return tidyCjk(plainText(u.en)); }
-  function currentUtts() { return buildUtterances(state.finals.concat(state.nonFinals)); }
+  // Soniox reports language codes ("zh" also for Cantonese); turn them into our languages.
+  function langOfCode(code) {
+    if (!code) return code;
+    if (code === SONIOX_CODE[state.mine]) return state.mine;
+    if (code === SONIOX_CODE[state.theirs]) return state.theirs;
+    return code;
+  }
+  function currentUtts() {
+    const utts = buildUtterances(state.finals.concat(state.nonFinals));
+    for (const u of utts) { u.lang = langOfCode(u.lang); u.transLang = langOfCode(u.transLang); }
+    return utts;
+  }
   function isMine(u) { return state.me.has(u.speaker) || u.lang === state.mine; }
 
   // Which part of the utterance is in `lang`: the original or the translation.
@@ -288,7 +314,7 @@ if (typeof document !== 'undefined') {
   }
 
   function htmlIn(u, lang, { unsure = false } = {}) {
-    if (partIn(u, lang) === 'orig') return renderParts(u.en, { unsure, cjk: u.lang === 'zh' });
+    if (partIn(u, lang) === 'orig') return renderParts(u.en, { unsure, cjk: !!NO_SPACES[u.lang] });
     const p = state.polished.get(utKey(u));
     return p ? markNumbers(p.text) : renderParts(u.zh, { cjk: true });
   }
@@ -372,7 +398,7 @@ if (typeof document !== 'undefined') {
   function render() {
     const box = $('transcript');
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
-    const utts = buildUtterances(state.finals.concat(state.nonFinals));
+    const utts = currentUtts();
     $('empty-hint').classList.toggle('hidden', utts.length > 0);
     const lecture = state.mode === 'lecture';
     const shown = utts.slice(lecture ? -300 : -60);
@@ -448,7 +474,7 @@ if (typeof document !== 'undefined') {
     if (!turns.length) return;
     const last = turns[turns.length - 1];
     if (last.who === 'me') return;
-    if (last.text.split(/\s+/).length < 2) return;
+    if (last.text.split(/\s+/).length < 2 && last.text.replace(/[\s\p{P}]/gu, '').length < 3) return;
     const key = `${turns.length}|${last.text}`;
     if (key === state.lastSuggestedKey) return;
     state.lastSuggestedKey = key;
@@ -557,12 +583,13 @@ if (typeof document !== 'undefined') {
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     player.pause();
     const cacheKey = `${lang}|${text}`;
+    if (!SONIOX_VOICE[lang]) { browserSpeak(text, lang, onEnd); return; }
     try {
       let url = ttsCache.get(cacheKey);
       if (!url) {
         const res = await api('/api/tts', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text, lang }),
+          body: JSON.stringify({ text, lang: SONIOX_CODE[lang] }),
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
@@ -707,7 +734,7 @@ if (typeof document !== 'undefined') {
         audio_format: 'pcm_s16le',
         sample_rate: sampleRate,
         num_channels: 1,
-        language_hints: [state.theirs, state.mine],
+        language_hints: [SONIOX_CODE[state.theirs], SONIOX_CODE[state.mine]],
         enable_language_identification: true,
         enable_speaker_diarization: true,
         enable_endpoint_detection: true,
@@ -715,10 +742,13 @@ if (typeof document !== 'undefined') {
         // Lectures run on with short pauses; ask for endpoints more readily
         // so captions break into readable paragraphs.
         ...(state.mode === 'lecture' ? { endpoint_latency_adjustment_level: 1, endpoint_sensitivity: 0.5 } : {}),
-        translation: { type: 'two_way', language_a: state.theirs, language_b: state.mine },
+        translation: { type: 'two_way', language_a: SONIOX_CODE[state.theirs], language_b: SONIOX_CODE[state.mine] },
         context: (() => {
           const { terms, translationTerms } = parseTerms(state.termsText);
           const ctx = { general: [...general, { key: 'location', value: 'Mississauga, Ontario, Canada' }] };
+          if (state.mine === 'yue' || state.theirs === 'yue') {
+            ctx.general.push({ key: 'chinese_variety', value: 'The Chinese speech is Cantonese (Hong Kong)' });
+          }
           if (terms.length) ctx.terms = terms;
           if (translationTerms.length) ctx.translation_terms = translationTerms;
           return ctx;
@@ -816,7 +846,7 @@ if (typeof document !== 'undefined') {
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
           if (d && d.text && state.polishing.has(key)) {
-            state.polished.set(key, { text: target === 'zh' ? tidyCjk(d.text) : d.text, lang: target });
+            state.polished.set(key, { text: NO_SPACES[target] ? tidyCjk(d.text) : d.text, lang: target });
             scheduleRender();
           }
         })
@@ -1028,11 +1058,15 @@ if (typeof document !== 'undefined') {
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
   });
 
+  let langBefore = {};
+  for (const id of ['lang-mine', 'lang-theirs']) {
+    $(id).addEventListener('focus', () => { langBefore[id] = $(id).value; });
+  }
   $('lang-mine').addEventListener('change', () => {
-    if ($('lang-theirs').value === $('lang-mine').value) $('lang-theirs').value = state.mine;
+    if (!canPair($('lang-mine').value, $('lang-theirs').value)) $('lang-theirs').value = langBefore['lang-mine'] || state.mine;
   });
   $('lang-theirs').addEventListener('change', () => {
-    if ($('lang-mine').value === $('lang-theirs').value) $('lang-mine').value = state.theirs;
+    if (!canPair($('lang-mine').value, $('lang-theirs').value)) $('lang-mine').value = langBefore['lang-theirs'] || state.theirs;
   });
 
   $('lang-dialog').addEventListener('close', () => {
