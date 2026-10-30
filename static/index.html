@@ -50,7 +50,7 @@
     <div id="empty-hint" class="hint">
       <p><b>点下方「开始」</b>，把手机放在你和对方之间。</p>
       <p>对方说的话显示原文和<b>大字翻译</b>；你说自己的语言，会翻译成对方的语言显示在右边，并<b>自动朗读</b>给对方听（🔊 可关）。</p>
-      <p>如果你也说对方的语言，<b>点一下那条字幕上的标签</b>，标成「我」。点顶部的语言按钮可以换语言（普通话 / 粤语 / 英语 / 法语 / 日语 / 韩语 / 波斯语 / 越南语）。</p>
+      <p>如果你也说对方的语言，<b>点一下那条字幕上的标签</b>，标成「我」。点顶部的语言按钮可以换语言（共 61 种，在语言设置里「管理语言」打开）。</p>
       <p class="lecture-tip">「会议演讲」模式：适合听讲座、开会。可以点「主题」填会议主题，识别专业词会更准；结束后可以「导出全文」。</p>
       <p class="muted">不保存录音；刷新页面后记录清空。</p>
     </div>
@@ -87,11 +87,15 @@
     <form method="dialog">
       <h3>语言</h3>
       <label class="row">我的语言
-        <select id="lang-mine"><option value="zh">普通话</option><option value="yue">粤语</option><option value="en">英语</option><option value="fr">法语</option><option value="ja">日语</option><option value="ko">韩语</option><option value="fa">波斯语</option><option value="vi">越南语</option></select>
+        <select id="lang-mine"></select>
       </label>
       <label class="row">对方的语言
-        <select id="lang-theirs"><option value="zh">普通话</option><option value="yue">粤语</option><option value="en">英语</option><option value="fr">法语</option><option value="ja">日语</option><option value="ko">韩语</option><option value="fa">波斯语</option><option value="vi">越南语</option></select>
+        <select id="lang-theirs"></select>
       </label>
+      <details class="lang-manage">
+        <summary>管理语言（打开的语言会出现在上面的选择里）</summary>
+        <div id="lang-list"></div>
+      </details>
       <label class="row check"><input type="checkbox" id="polish-on"> 精修翻译（每句话说完后用 ChatGPT 重新翻译，更通顺）</label>
       <p class="muted small">对方说的话翻译成我的语言；我说的话翻译成对方的语言，并可以自动朗读。普通话和粤语不能互相搭配（语音识别把两者都当作中文）。粤语朗读用浏览器自带的粤语声音。下次点「开始」时生效。</p>
       <div class="dialog-actions">
@@ -114,6 +118,7 @@
     </form>
   </dialog>
 </div>
+<script src="/static/languages.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

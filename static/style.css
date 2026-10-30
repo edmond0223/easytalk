@@ -133,6 +133,10 @@ dialog textarea { width: 100%; font: 16px/1.5 ui-monospace, Menlo, monospace; pa
 .utt.me .small { font-size: 14px; color: var(--muted); line-height: 1.4; margin-top: 2px; }
 .utt .big:empty, .utt .small:empty { display: none; }
 [dir="auto"]:dir(rtl) { text-align: right; }
+.lang-manage { margin: 8px 0; font-size: 14px; }
+.lang-manage summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
+#lang-list { max-height: 38dvh; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; }
+.lang-item { display: block; padding: 5px 0; }
 span.tag { cursor: default; }
 #phrases button.toggle { color: var(--muted); }
 #phrases button.toggle.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }

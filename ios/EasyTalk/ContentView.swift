@@ -47,6 +47,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showSettings, onDismiss: { session.reloadLanguages() }) { SettingsView() }
+            .onAppear { session.reloadLanguages() }
             .onChange(of: suggestOn) { _, on in
                 if !on { session.clearSuggestions() }
             }
@@ -389,11 +390,14 @@ struct PhraseBar: View {
                 .tint(autoSpeak ? Color.green : Color.gray)
                 .accessibilityLabel(autoSpeak ? "关闭自动朗读" : "开启自动朗读")
                 Divider().frame(height: 24)
-                ForEach(Phrase.all) { p in
-                    let say = p.say(session.theirs)
-                    Button(p.label(session.mine)) { Speaker.shared.speak(say, lang: session.theirs) }
+                ForEach(0..<PhraseBook.count, id: \.self) { i in
+                    if let say = PhraseBook.shared.say(i, session.theirs) {
+                        Button(PhraseBook.shared.label(i, session.mine)) {
+                            Speaker.shared.speak(say, lang: session.theirs)
+                        }
                         .buttonStyle(.bordered)
                         .tint(Speaker.shared.speakingText == say ? Color.blue : Color.gray)
+                    }
                 }
             }
             .padding(.horizontal)

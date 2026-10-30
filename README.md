@@ -83,3 +83,14 @@ launchd：com.edmondxu.easytalk（deploy/com.edmondxu.easytalk.plist）
 - 日志：`runtime/service/launchd.stderr.log`
 - 注意：Mac 上有多个隧道服务（crossborder、heretobuy、knowledgehub），重启隧道时认准
   `com.edmondxu.crossborder-ai-web-tunnel`。
+
+## 语言
+
+- 支持 Soniox 的全部 60 种语言 + 粤语（Soniox 用中文模型识别粤语，朗读用设备自带的香港粤语声音）。
+- 语言资料只有一个来源：`tools/gen_languages.py`。改完运行 `python3 tools/gen_languages.py`，
+  会生成 `static/languages.js`（网页）、`server/languages.json`（服务器）、
+  `ios/EasyTalk/LanguageCatalog.swift`（App，新文件需要 `xcodegen generate`）。
+- 默认打开 9 种（普通话、粤语、英语、法语、西班牙语、日语、韩语、波斯语、越南语），
+  其他语言在 App「设置 → 管理语言」或网页语言设置里的「管理语言」里打开。
+- 快捷短语：这 9 种是手写的；其他语言第一次使用时由 ChatGPT 翻译生成，保存在本机。
+- 普通话和粤语不能互相搭配（Soniox 把两者都当作中文）。

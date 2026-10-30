@@ -24,8 +24,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import chatgpt_plan as cp
 from .keychain import PASSCODE_ACCOUNT, SONIOX_ACCOUNT, KeychainError, read_secret
-from .suggest import (LANGS, SCENES, build_polish_text, build_user_text, instructions, lang_pair,
-                      parse_line, polish_instructions)
+from .suggest import (BUILTIN_PHRASES, LANGS, SCENES, VOICE_CODES, build_polish_text, build_user_text,
+                      instructions, lang_pair, parse_line, phrases_request, polish_instructions)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -325,7 +325,7 @@ async def tts(request: Request) -> Response:
         body = {}
     text = " ".join(str((body or {}).get("text") or "").split())[:TTS_MAX_CHARS]
     lang = str((body or {}).get("lang") or "en")
-    if lang not in ("zh", "en", "fr", "ja", "ko", "fa", "vi"):
+    if lang not in VOICE_CODES:
         lang = "en"
     if not text:
         raise HTTPException(status_code=400, detail="没有要朗读的内容")
@@ -379,3 +379,40 @@ async def polish(request: Request) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=_friendly_error(exc)) from None
     return JSONResponse({"text": out.strip(), "model": model})
+
+
+# ------------------------------------------------------------------ quick phrases
+
+_phrase_cache: dict[str, list[list[str]]] = {}
+
+
+@app.post("/api/phrases")
+async def phrases(request: Request) -> JSONResponse:
+    """The six quick phrases in one language (built-in, or translated once by ChatGPT)."""
+    _require_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    lang = str((body or {}).get("lang") or "")
+    if lang not in LANGS:
+        raise HTTPException(status_code=400, detail="不支持这种语言")
+    if lang in BUILTIN_PHRASES:
+        return JSONResponse({"phrases": BUILTIN_PHRASES[lang]})
+    if lang in _phrase_cache:
+        return JSONResponse({"phrases": _phrase_cache[lang]})
+    prompt_instructions, user_text = phrases_request(lang)
+
+    def run() -> str:
+        return "".join(cp.stream_text(model=_suggest_model(), instructions=prompt_instructions,
+                                      user_text=user_text))
+
+    try:
+        out = await asyncio.to_thread(run)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=_friendly_error(exc)) from None
+    rows = [[item["en"], item["zh"]] for item in (parse_line(line) for line in out.splitlines()) if item]
+    if len(rows) != 6:
+        raise HTTPException(status_code=502, detail="快捷短语生成失败，请稍后再试")
+    _phrase_cache[lang] = rows
+    return JSONResponse({"phrases": rows})

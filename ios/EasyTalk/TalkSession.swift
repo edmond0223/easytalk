@@ -122,6 +122,8 @@ final class TalkSession {
         guard !running else { return }
         mine = LangPrefs.mine
         theirs = LangPrefs.theirs
+        PhraseBook.shared.ensure(mine)
+        PhraseBook.shared.ensure(theirs)
     }
 
     func toggleMe(_ key: String) {

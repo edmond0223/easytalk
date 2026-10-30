@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.polishEnabled) private var polishOn = true
     @AppStorage(LangPrefs.mineKey) private var myLang = Lang.zh.rawValue
     @AppStorage(LangPrefs.theirsKey) private var theirLang = Lang.en.rawValue
+    @State private var enabledCodes = LangPrefs.enabledCodes
     @AppStorage(Prefs.chatgptModels) private var modelsCSV = ""
     @State private var chatgpt = ChatGPTStore.load()
     @State private var connecting = false
@@ -32,10 +33,15 @@ struct SettingsView: View {
 
                 Section {
                     Picker("我的语言", selection: $myLang) {
-                        ForEach(Lang.allCases) { Text($0.title).tag($0.rawValue) }
+                        ForEach(pickable) { Text($0.title).tag($0.rawValue) }
                     }
                     Picker("对方的语言", selection: $theirLang) {
-                        ForEach(Lang.allCases) { Text($0.title).tag($0.rawValue) }
+                        ForEach(pickable) { Text($0.title).tag($0.rawValue) }
+                    }
+                    NavigationLink {
+                        LanguageListView(enabled: $enabledCodes, locked: [myLang, theirLang])
+                    } label: {
+                        LabeledContent("管理语言", value: "\(enabledCodes.union([myLang, theirLang]).count) 种")
                     }
                 } header: {
                     Text("语言")
@@ -120,6 +126,11 @@ struct SettingsView: View {
         }
     }
 
+    private var pickable: [Lang] {
+        let on = enabledCodes.union([myLang, theirLang])
+        return Lang.all.filter { on.contains($0.rawValue) }
+    }
+
     private var models: [String] {
         let list = modelsCSV.split(separator: ",").map(String.init)
         if chatgptModel.isEmpty || list.contains(chatgptModel) { return list }
@@ -148,5 +159,46 @@ struct SettingsView: View {
             chatgpt = ChatGPTStore.load()
             chatgptMessage = "连接失败：\(error.localizedDescription)"
         }
+    }
+}
+
+/// 设置 → 管理语言: switch languages on or off for the language pickers.
+struct LanguageListView: View {
+    @Binding var enabled: Set<String>
+    let locked: [String]
+    @State private var query = ""
+
+    private var shown: [Lang] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return Lang.all }
+        return Lang.all.filter {
+            $0.title.contains(q) || $0.info.en.lowercased().contains(q) || $0.rawValue == q
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(shown) { lang in
+                    Toggle(isOn: Binding(
+                        get: { enabled.contains(lang.rawValue) || locked.contains(lang.rawValue) },
+                        set: { on in
+                            if on { enabled.insert(lang.rawValue) } else { enabled.remove(lang.rawValue) }
+                            LangPrefs.enabledCodes = enabled
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(lang.title)
+                            Text(lang.info.en).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(locked.contains(lang.rawValue))
+                }
+            } footer: {
+                Text("打开的语言会出现在「我的语言」「对方的语言」里。正在使用的两种语言不能关闭。新语言的快捷短语会在第一次使用时由 ChatGPT 自动翻译生成。")
+            }
+        }
+        .searchable(text: $query, prompt: "搜索语言")
+        .navigationTitle("管理语言")
     }
 }

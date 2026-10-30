@@ -307,3 +307,43 @@ def test_tts_language(client, monkeypatch):
     client.post("/api/tts", json={"text": "سلام", "lang": "fa"})
     client.post("/api/tts", json={"text": "Xin chào", "lang": "vi"})
     assert [c["language"] for c in calls] == ["fr", "en", "fa", "vi"]
+
+
+def test_spanish_and_catalog(client, monkeypatch):
+    seen = {}
+
+    def fake_stream(*, model, instructions, user_text, **kw):
+        seen["instructions"] = instructions
+        yield "Sí, claro. ||| 好的，当然。"
+
+    monkeypatch.setattr(appmod.cp, "stream_text", fake_stream)
+    monkeypatch.setattr(appmod, "_suggest_model", lambda: "gpt-test")
+    login(client)
+    client.post("/api/suggest", json={"mine": "zh", "theirs": "es", "turns": []})
+    assert "in Spanish (Latin American)" in seen["instructions"]
+    client.post("/api/suggest", json={"mine": "zh", "theirs": "sw", "turns": []})
+    assert "in Swahili" in seen["instructions"]
+    assert len(appmod.LANGS) == 61
+
+
+def test_phrases(client, monkeypatch):
+    calls = []
+
+    def fake_stream(*, model, instructions, user_text, **kw):
+        calls.append((instructions, user_text))
+        for i in range(6):
+            yield f"Lebel {i} ||| Sentensi {i}\n"
+
+    monkeypatch.setattr(appmod.cp, "stream_text", fake_stream)
+    monkeypatch.setattr(appmod, "_suggest_model", lambda: "gpt-test")
+    appmod._phrase_cache.clear()
+    assert client.post("/api/phrases", json={"lang": "sw"}).status_code == 401
+    login(client)
+    r = client.post("/api/phrases", json={"lang": "es"})
+    assert r.json()["phrases"][0][0] == "Repetir" and not calls  # built-in, no ChatGPT
+    r = client.post("/api/phrases", json={"lang": "sw"})
+    assert r.status_code == 200 and len(r.json()["phrases"]) == 6
+    assert "my Swahili isn't great" in calls[0][1]
+    client.post("/api/phrases", json={"lang": "sw"})
+    assert len(calls) == 1  # cached
+    assert client.post("/api/phrases", json={"lang": "xx"}).status_code == 400
