@@ -83,6 +83,29 @@
   </footer>
   <div id="toast" class="toast hidden"></div>
 
+  <dialog id="caption-menu" class="menu">
+    <form method="dialog">
+      <p id="menu-preview" class="menu-preview" dir="auto"></p>
+      <button value="orig">📋 复制原文</button>
+      <button value="trans">📋 复制翻译</button>
+      <button value="both">📋 复制原文和翻译</button>
+      <button value="ask" class="ask">✨ 询问 ChatGPT</button>
+      <button value="cancel" class="ghost">取消</button>
+    </form>
+  </dialog>
+
+  <dialog id="ask-dialog" class="ask-dialog">
+    <div class="ask-head">
+      <b>询问 ChatGPT</b>
+      <button id="ask-close" class="ghost">完成</button>
+    </div>
+    <div id="ask-body" class="ask-body"></div>
+    <form id="ask-form" class="ask-form">
+      <textarea id="ask-input" rows="1" placeholder="继续问…"></textarea>
+      <button id="ask-send" class="primary" type="submit">发送</button>
+    </form>
+  </dialog>
+
   <dialog id="lang-dialog">
     <form method="dialog">
       <h3>语言</h3>

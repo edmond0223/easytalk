@@ -347,3 +347,29 @@ def test_phrases(client, monkeypatch):
     client.post("/api/phrases", json={"lang": "sw"})
     assert len(calls) == 1  # cached
     assert client.post("/api/phrases", json={"lang": "xx"}).status_code == 400
+
+
+def test_ask(client, monkeypatch):
+    seen = {}
+
+    def fake_stream(*, model, instructions, user_text, **kw):
+        seen.update(instructions=instructions, user_text=user_text)
+        yield "酸甜辣椒酱是"
+        yield "一种泰式蘸酱。"
+
+    monkeypatch.setattr(appmod.cp, "stream_text", fake_stream)
+    monkeypatch.setattr(appmod, "_suggest_model", lambda: "gpt-test")
+    assert client.post("/api/ask", json={"original": "x"}).status_code == 401
+    login(client)
+    r = client.post("/api/ask", json={
+        "original": "What is the sour sweet chili sauce?", "translation": "什么是酸甜辣椒酱？",
+        "mine": "zh", "setting": "Shopping", "context": ["THEM: Hoisin."],
+        "history": [{"q": "What is the sour sweet chili sauce?", "a": "一种蘸酱。"}],
+        "follow_up": "T&T 有卖吗？"})
+    events = sse_events(r.text)
+    assert "".join(e["text"] for e in events if e["type"] == "delta") == "酸甜辣椒酱是一种泰式蘸酱。"
+    assert events[-1]["type"] == "done"
+    assert "Reply in Simplified Chinese" in seen["instructions"]
+    for part in ["THEM: Hoisin.", "sour sweet chili sauce", "什么是酸甜辣椒酱", "You: 一种蘸酱。", "User follow-up: T&T 有卖吗？"]:
+        assert part in seen["user_text"], part
+    assert client.post("/api/ask", json={"original": "  "}).status_code == 400

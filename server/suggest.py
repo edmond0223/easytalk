@@ -132,3 +132,35 @@ def parse_line(line: str) -> dict[str, str] | None:
     if not en:
         return None
     return {"en": en, "zh": zh}
+
+
+# ------------------------------------------------------------------ ask ChatGPT about a caption
+
+def ask_instructions(mine: str) -> str:
+    name = LANGS.get(mine, LANGS["zh"])
+    return (f"You help a newcomer living in Canada whose native language is {name}. "
+            "They are in a live conversation and long-pressed one line of it to ask you about it.\n"
+            f"- Reply in {name}.\n"
+            "- If the line is a question, answer it directly and helpfully (what something is, how it is used, "
+            "what they could say). If it is a statement, explain what it means and anything they should know or do.\n"
+            "- Explain local Canadian context (places, products, services, customs) when useful.\n"
+            "- Be concise: a short answer first, then at most a few short points. Plain language, light Markdown only.")
+
+
+def build_ask_text(setting: str, context: list[str], original: str, translation: str,
+                   history: list[dict[str, Any]], follow_up: str) -> str:
+    clip = lambda x, n=MAX_CHARS: " ".join(str(x).split())[:n]  # noqa: E731
+    parts = [f"Setting: {clip(setting, 300)}"]
+    ctx = [clip(c) for c in context[-6:] if str(c).strip()]
+    if ctx:
+        parts.append("Earlier in the conversation (THEM = the other person, ME = the user):\n" + "\n".join(ctx))
+    line = f"The line they asked about:\n{clip(original)}"
+    if translation and translation != original:
+        line += f"\n(translation: {clip(translation)})"
+    parts.append(line)
+    for h in history[-6:]:
+        if isinstance(h, dict) and h.get("q") and h.get("a"):
+            parts.append(f"User: {clip(h['q'])}\nYou: {clip(h['a'], 3000)}")
+    if follow_up.strip():
+        parts.append(f"User follow-up: {clip(follow_up)}")
+    return "\n\n".join(parts)

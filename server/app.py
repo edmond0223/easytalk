@@ -24,8 +24,9 @@ from fastapi.staticfiles import StaticFiles
 
 from . import chatgpt_plan as cp
 from .keychain import PASSCODE_ACCOUNT, SONIOX_ACCOUNT, KeychainError, read_secret
-from .suggest import (BUILTIN_PHRASES, LANGS, SCENES, VOICE_CODES, build_polish_text, build_user_text,
-                      instructions, lang_pair, parse_line, phrases_request, polish_instructions)
+from .suggest import (BUILTIN_PHRASES, LANGS, SCENES, VOICE_CODES, ask_instructions, build_ask_text,
+                      build_polish_text, build_user_text, instructions, lang_pair, parse_line,
+                      phrases_request, polish_instructions)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -416,3 +417,62 @@ async def phrases(request: Request) -> JSONResponse:
         raise HTTPException(status_code=502, detail="快捷短语生成失败，请稍后再试")
     _phrase_cache[lang] = rows
     return JSONResponse({"phrases": rows})
+
+
+# ------------------------------------------------------------------ ask ChatGPT about a caption
+
+@app.post("/api/ask")
+async def ask(request: Request) -> StreamingResponse:
+    """Answer or explain one caption in the user's language (SSE stream of text deltas)."""
+    _require_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad json") from None
+    original = " ".join(str(body.get("original") or "").split())
+    if not original:
+        raise HTTPException(status_code=400, detail="没有要问的内容")
+    mine = str(body.get("mine") or "zh")
+    if mine not in LANGS:
+        mine = "zh"
+    context = body.get("context") if isinstance(body.get("context"), list) else []
+    history = body.get("history") if isinstance(body.get("history"), list) else []
+    user_text = build_ask_text(str(body.get("setting") or "Everyday conversation in Canada."), context,
+                               original, str(body.get("translation") or ""), history,
+                               str(body.get("follow_up") or ""))
+    prompt_instructions = ask_instructions(mine)
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+    stop = threading.Event()
+
+    def worker() -> None:
+        try:
+            for delta in cp.stream_text(model=_suggest_model(), instructions=prompt_instructions,
+                                        user_text=user_text):
+                if stop.is_set():
+                    return
+                loop.call_soon_threadsafe(queue.put_nowait, ("delta", delta))
+            loop.call_soon_threadsafe(queue.put_nowait, ("end", None))
+        except BaseException as exc:  # noqa: BLE001
+            loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    async def events():
+        try:
+            while True:
+                kind, value = await queue.get()
+                if kind == "delta":
+                    yield _sse({"type": "delta", "text": value})
+                elif kind == "end":
+                    yield _sse({"type": "done"})
+                    return
+                else:
+                    yield _sse({"type": "error", "message": _friendly_error(value).replace("建议回复", "回答")})
+                    return
+        finally:
+            stop.set()
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

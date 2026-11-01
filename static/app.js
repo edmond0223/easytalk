@@ -367,6 +367,7 @@ if (typeof document !== 'undefined') {
 
   /* ---------- transcript rendering ---------- */
 
+  let shownUtts = [];   // utterances in the order they are rendered (data-i)
   let renderQueued = false;
   function scheduleRender() {
     if (renderQueued) return;
@@ -381,6 +382,7 @@ if (typeof document !== 'undefined') {
     $('empty-hint').classList.toggle('hidden', utts.length > 0);
     const lecture = state.mode === 'lecture';
     const shown = utts.slice(lecture ? -300 : -60);
+    shownUtts = [];
     let html = '';
     if (lecture) {
       const speakers = new Set(utts.map((u) => u.speaker));
@@ -389,7 +391,8 @@ if (typeof document !== 'undefined') {
         const small = htmlIn(u, state.theirs);
         if (!big && !small) continue;
         const who = speakers.size > 1 ? `<div class="who">${escapeHtml(speakerName(u.speaker))}</div>` : '';
-        html += `<div class="para">${who}<div class="zh" dir="auto">${big}</div><div class="en" dir="auto">${small}</div></div>`;
+        html += `<div class="para" data-i="${shownUtts.length}"><button class="more" aria-label="更多">⋯</button>${who}<div class="zh" dir="auto">${big}</div><div class="en" dir="auto">${small}</div></div>`;
+        shownUtts.push(u);
       }
     }
     for (const u of lecture ? [] : shown) {
@@ -405,10 +408,11 @@ if (typeof document !== 'undefined') {
         ? `<button class="say" data-say="${escapeHtml(plainIn(u, state.theirs))}" aria-label="朗读">🔊</button>` : '';
       // The other person's words: their language small, mine big.
       // My words: their language big (to show or play to them), mine small.
-      html += `<div class="utt ${isMe ? 'me' : 'them'}"><div class="utt-head">${tag}${say}</div>`
+      html += `<div class="utt ${isMe ? 'me' : 'them'}" data-i="${shownUtts.length}"><div class="utt-head">${tag}${say}<button class="more" aria-label="更多">⋯</button></div>`
         + (isMe ? `<div class="big" dir="auto">${inTheirs}</div><div class="small" dir="auto">${inMine}</div>`
                 : `<div class="en" dir="auto">${inTheirs}</div><div class="zh" dir="auto">${inMine}</div>`)
         + '</div>';
+      shownUtts.push(u);
     }
     let list = box.querySelector('.list');
     if (!list) { list = document.createElement('div'); list.className = 'list'; box.appendChild(list); }
@@ -430,6 +434,8 @@ if (typeof document !== 'undefined') {
   $('transcript').addEventListener('click', (e) => {
     const sayBtn = e.target.closest('.say');
     if (sayBtn) { speak(sayBtn.dataset.say, state.theirs); return; }
+    const moreBtn = e.target.closest('.more');
+    if (moreBtn) { openCaptionMenu(moreBtn.closest('[data-i]')); return; }
     const btn = e.target.closest('button.tag');
     if (!btn) return;
     const key = btn.dataset.speaker;
@@ -1058,6 +1064,224 @@ if (typeof document !== 'undefined') {
     updateTermsButton();
     const n = parseTerms(state.termsText).terms.length;
     toast(state.running ? `已保存 ${n} 个词，下次点「开始」时生效` : `已保存 ${n} 个词`, 2500);
+  });
+
+  /* ---------- caption menu: copy / ask ChatGPT ---------- */
+
+  let menuUtt = null;
+
+  function openCaptionMenu(el) {
+    if (!el) return;
+    const u = shownUtts[Number(el.dataset.i)];
+    if (!u) return;
+    menuUtt = u;
+    const orig = utKey(u);
+    const trans = translationOf(u);
+    $('menu-preview').textContent = orig || trans;
+    $('caption-menu').querySelector('[value=trans]').classList.toggle('hidden', !trans || trans === orig);
+    $('caption-menu').querySelector('[value=both]').classList.toggle('hidden', !trans || trans === orig);
+    const dlg = $('caption-menu');
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+  }
+
+  // The translation shown for this caption (polished if available).
+  function translationOf(u) {
+    const p = state.polished.get(utKey(u));
+    return p ? p.text : tidyCjk(plainText(u.zh));
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch { /* ignore */ }
+      ta.remove();
+    }
+    toast('已复制', 1200);
+  }
+
+  $('caption-menu').addEventListener('close', () => {
+    const u = menuUtt;
+    const v = $('caption-menu').returnValue;
+    $('caption-menu').returnValue = '';
+    if (!u) return;
+    const orig = utKey(u), trans = translationOf(u);
+    if (v === 'orig') copyText(orig);
+    else if (v === 'trans') copyText(trans);
+    else if (v === 'both') copyText(trans && trans !== orig ? `${orig}\n${trans}` : orig);
+    else if (v === 'ask') openAsk(u);
+  });
+
+  // Long press on a caption opens the same menu (mobile browsers otherwise select text).
+  {
+    let timer = null, startX = 0, startY = 0, pressedEl = null;
+    const cancel = () => {
+      clearTimeout(timer); timer = null;
+      if (pressedEl) pressedEl.classList.remove('pressed');
+      pressedEl = null;
+    };
+    $('transcript').addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      const el = e.target.closest('[data-i]');
+      if (!el) return;
+      startX = e.clientX; startY = e.clientY;
+      pressedEl = el;
+      timer = setTimeout(() => {
+        el.classList.remove('pressed');
+        timer = null;
+        if (navigator.vibrate) navigator.vibrate(10);
+        openCaptionMenu(el);
+      }, 550);
+      setTimeout(() => { if (timer && pressedEl === el) el.classList.add('pressed'); }, 150);
+    });
+    $('transcript').addEventListener('pointermove', (e) => {
+      if (timer && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cancel();
+    });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('transcript').addEventListener(ev, cancel);
+    $('transcript').addEventListener('contextmenu', (e) => {
+      const el = e.target.closest('[data-i]');
+      if (el) { e.preventDefault(); cancel(); openCaptionMenu(el); }
+    });
+  }
+
+  // Ask ChatGPT about one caption, with follow-ups.
+  const ask = { item: null, turns: [], ctrl: null };
+
+  // Minimal, safe Markdown: escape first, then **bold**, bullet lists and paragraphs.
+  function miniMarkdown(text) {
+    const lines = escapeHtml(text).split('\n');
+    let html = '', inList = false;
+    for (const raw of lines) {
+      const line = raw.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+      const m = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
+      if (m) {
+        if (!inList) { html += '<ul>'; inList = true; }
+        html += `<li>${m[1]}</li>`;
+      } else {
+        if (inList) { html += '</ul>'; inList = false; }
+        const t = line.replace(/^#+\s*/, '');
+        if (t.trim()) html += `<p>${t}</p>`;
+      }
+    }
+    if (inList) html += '</ul>';
+    return html;
+  }
+
+  function renderAsk() {
+    const it = ask.item;
+    if (!it) return;
+    let html = `<div class="ask-quote"><div class="o" dir="auto">${escapeHtml(it.original)}</div>`
+      + (it.translation && it.translation !== it.original ? `<div class="t" dir="auto">${escapeHtml(it.translation)}</div>` : '')
+      + '</div>';
+    ask.turns.forEach((t, i) => {
+      if (i > 0) html += `<div class="ask-q" dir="auto">${escapeHtml(t.q)}</div>`;
+      if (!t.a && !t.error) {
+        html += '<div class="ask-a muted">ChatGPT 正在回答…</div>';
+      } else {
+        html += `<div class="ask-a${t.error ? ' error' : ''}" dir="auto">${t.error ? escapeHtml(t.a) : miniMarkdown(t.a)}`;
+        if (!t.error && !(ask.ctrl && i === ask.turns.length - 1)) {
+          html += `<div class="ask-actions"><button data-act="copy" data-t="${i}">📋 复制</button>`
+            + `<button data-act="speak" data-t="${i}">🔊 朗读</button></div>`;
+        }
+        html += '</div>';
+      }
+    });
+    const body = $('ask-body');
+    const near = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
+    body.innerHTML = html;
+    if (near) body.scrollTop = body.scrollHeight;
+    $('ask-send').disabled = !!ask.ctrl;
+  }
+
+  function openAsk(u) {
+    const spoken = currentUtts().filter((x) => utKey(x));
+    const idx = spoken.findIndex((x) => utKey(x) === utKey(u));
+    const before = (idx >= 0 ? spoken.slice(Math.max(0, idx - 6), idx) : []);
+    ask.item = {
+      original: utKey(u) || translationOf(u),
+      translation: plainIn(u, state.mine),
+      context: before.map((x) => `${isMine(x) ? 'ME' : 'THEM'}: ${utKey(x)}`),
+      setting: polishSetting(),
+      mine: state.mine,
+    };
+    ask.turns = [];
+    if (ask.ctrl) ask.ctrl.abort();
+    ask.ctrl = null;
+    $('ask-input').value = '';
+    const dlg = $('ask-dialog');
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    sendAsk(null);
+  }
+
+  async function sendAsk(followUp) {
+    const it = ask.item;
+    if (!it || ask.ctrl) return;
+    const history = ask.turns.filter((t) => t.a && !t.error).map((t) => ({ q: t.q, a: t.a }));
+    const turn = { q: followUp || it.original, a: '', error: false };
+    ask.turns.push(turn);
+    const ctrl = new AbortController();
+    ask.ctrl = ctrl;
+    renderAsk();
+    try {
+      const res = await api('/api/ask', {
+        method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...it, history, follow_up: followUp || '' }),
+      });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          if (!chunk.startsWith('data:')) continue;
+          const ev = JSON.parse(chunk.slice(5));
+          if (ev.type === 'delta') { turn.a += ev.text; renderAsk(); }
+          else if (ev.type === 'error') { turn.a = ev.message; turn.error = true; }
+        }
+      }
+      if (!turn.a) { turn.a = 'ChatGPT 没有返回内容，请再试一次。'; turn.error = true; }
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      turn.a = `出错了：${err.message}`;
+      turn.error = true;
+    } finally {
+      if (ask.ctrl === ctrl) ask.ctrl = null;
+      renderAsk();
+    }
+  }
+
+  $('ask-body').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const t = ask.turns[Number(b.dataset.t)];
+    if (!t) return;
+    if (b.dataset.act === 'copy') copyText(t.a);
+    else speak(t.a.replace(/[*#`_>]/g, ''), ask.item.mine);
+  });
+
+  $('ask-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = $('ask-input').value.trim();
+    if (!q || ask.ctrl) return;
+    $('ask-input').value = '';
+    sendAsk(q);
+  });
+  $('ask-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask-form').requestSubmit(); }
+  });
+  $('ask-close').addEventListener('click', () => {
+    if (ask.ctrl) ask.ctrl.abort();
+    ask.ctrl = null;
+    $('ask-dialog').close();
   });
 
   /* ---------- language dialog ---------- */
