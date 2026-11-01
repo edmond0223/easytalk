@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var session = TalkSession()
     @State private var showSettings = false
     @State private var confirmClear = false
+    @State private var askItem: AskItem?
     @AppStorage(Prefs.fontSize) private var fontSize: Double = 24
     @AppStorage("zhOnly") private var mineOnly = false
     @AppStorage(Prefs.suggestEnabled) private var suggestOn = true
@@ -47,6 +48,7 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: $showSettings, onDismiss: { session.reloadLanguages() }) { SettingsView() }
+            .sheet(item: $askItem) { AskView(item: $0) }
             .onAppear { session.reloadLanguages() }
             .onChange(of: suggestOn) { _, on in
                 if !on { session.clearSuggestions() }
@@ -82,8 +84,12 @@ struct ContentView: View {
                                           small: session.text(u, in: session.theirs),
                                           speaker: session.distinctSpeakers > 1 ? session.speakerName(u.speaker) : nil,
                                           pending: u.hasPending, fontSize: fontSize, mineOnly: mineOnly)
+                                .contextMenu { captionMenu(u) }
                         } else {
                             bubble(u)
+                                .contextMenu { captionMenu(u) }
+                                .padding(.leading, session.isMine(u) ? 40 : 0)
+                                .padding(.trailing, session.isMine(u) ? 0 : 40)
                         }
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -94,6 +100,23 @@ struct ContentView: View {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
+    }
+
+    /// Long-press menu on a caption: copy, or ask ChatGPT about it.
+    @ViewBuilder private func captionMenu(_ u: Utterance) -> some View {
+        let original = u.enText
+        let translated = session.translation(for: u)
+        if !original.isEmpty {
+            Button { UIPasteboard.general.string = original } label: { Label("复制原文", systemImage: "doc.on.doc") }
+        }
+        if !translated.isEmpty, translated != original {
+            Button { UIPasteboard.general.string = translated } label: { Label("复制翻译", systemImage: "character.book.closed") }
+            Button { UIPasteboard.general.string = original + "\n" + translated } label: {
+                Label("复制原文和翻译", systemImage: "doc.on.clipboard")
+            }
+        }
+        Divider()
+        Button { askItem = session.askItem(for: u) } label: { Label("询问 ChatGPT", systemImage: "sparkles") }
     }
 
     private func bubble(_ u: Utterance) -> some View {
@@ -268,9 +291,7 @@ struct BubbleView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(isMe ? Color.blue.opacity(0.15) : Color(.secondarySystemBackground),
                     in: RoundedRectangle(cornerRadius: 16))
-        .padding(.leading, isMe ? 40 : 0)
-        .padding(.trailing, isMe ? 0 : 40)
-        .textSelection(.enabled)
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -300,7 +321,6 @@ struct ParagraphView: View {
             Divider().padding(.top, 6)
         }
         .opacity(pending ? 0.8 : 1)
-        .textSelection(.enabled)
     }
 }
 

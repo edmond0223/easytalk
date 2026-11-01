@@ -328,17 +328,31 @@ final class TalkSession {
         polished[u.enText] ?? u.zhText
     }
 
+    /// The setting, as described to ChatGPT.
+    var settingDescription: String {
+        let defaults = UserDefaults.standard
+        if mode == .lecture {
+            let topic = (defaults.string(forKey: Prefs.topic) ?? "").trimmingCharacters(in: .whitespaces)
+            return topic.isEmpty ? "A meeting, lecture or presentation." : "A meeting or lecture about: \(topic)"
+        }
+        return (TalkScene(rawValue: defaults.string(forKey: Prefs.scene) ?? "") ?? .work).promptSetting
+    }
+
+    /// What to send to ChatGPT when the user long-presses a caption.
+    func askItem(for u: Utterance) -> AskItem {
+        let spoken = utterances.filter { !$0.enText.isEmpty }
+        let before = spoken.prefix { $0.id != u.id }.suffix(6)
+        let context = before.map { "\(isMine($0) ? "ME" : "THEM"): \($0.enText)" }
+        let orig = u.enText.isEmpty ? translation(for: u) : u.enText
+        return AskItem(original: orig, translation: text(u, in: mine), context: context,
+                       setting: settingDescription, mine: mine)
+    }
+
     /// Send each newly finished sentence to ChatGPT for a fluent translation.
     private func polishFinished() {
         guard Prefs.polishOn, ChatGPTStore.connected else { return }
         let defaults = UserDefaults.standard
-        let setting: String = {
-            if mode == .lecture {
-                let topic = (defaults.string(forKey: Prefs.topic) ?? "").trimmingCharacters(in: .whitespaces)
-                return topic.isEmpty ? "A meeting, lecture or presentation." : "A meeting or lecture about: \(topic)"
-            }
-            return (TalkScene(rawValue: defaults.string(forKey: Prefs.scene) ?? "") ?? .work).promptSetting
-        }()
+        let setting = settingDescription
         let glossary = parseTerms(defaults.string(forKey: Prefs.terms) ?? "").translations
         let model = defaults.string(forKey: Prefs.chatgptModel).flatMap { $0.isEmpty ? nil : $0 } ?? "gpt-6-luna"
 
