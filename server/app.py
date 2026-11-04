@@ -39,6 +39,7 @@ SONIOX_TTS_URL = "https://tts-rt.soniox.com/tts"
 TTS_MODEL = "tts-rt-v2"
 TTS_VOICE = os.environ.get("EASYTALK_TTS_VOICE", "Adrian")
 TTS_MAX_CHARS = 300
+TYPED_MAX_CHARS = 4000
 
 app = FastAPI(title="EasyTalk", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -489,14 +490,14 @@ async def translate(request: Request) -> JSONResponse:
         body = await request.json()
     except ValueError:
         raise HTTPException(status_code=400, detail="bad json") from None
-    text = str(body.get("text") or "").strip()[:1000]
+    text = str(body.get("text") or "").strip()[:TYPED_MAX_CHARS]
     if not text:
         raise HTTPException(status_code=400, detail="没有要翻译的内容")
     mine, theirs = lang_pair(body.get("mine"), body.get("theirs"))
     setting = " ".join(str(body.get("setting") or "Everyday conversation in Canada.").split())[:300]
     glossary = body.get("glossary") if isinstance(body.get("glossary"), list) else []
     context = body.get("context") if isinstance(body.get("context"), list) else []
-    user_text = build_polish_text(setting, glossary, context, text)
+    user_text = build_polish_text(setting, glossary, context, text, limit=TYPED_MAX_CHARS)
     prompt_instructions = typed_instructions(mine, theirs)
 
     def run() -> str:

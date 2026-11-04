@@ -117,14 +117,16 @@ func buildPolishPrompt(setting: String, glossary: [[String: String]], context: [
 
 func typedInstructions(mine: Lang, theirs: Lang) -> String {
     """
-    You translate short messages the user types during a live conversation in Canada. \
+    You translate messages the user types during a live conversation in Canada. \
     The user's language is \(mine.promptName); the other person's language is \(theirs.promptName).
     - If the text is written in \(mine.promptName), translate it into natural, polite spoken \(theirs.promptName) \
     that the user can show or play to the other person.
     - Otherwise translate it into natural \(mine.promptName) so the user understands it.
+    - Translate the WHOLE text, every sentence. Never shorten, summarize or end with an ellipsis.
     - Keep numbers, times, amounts and names exact. Use the glossary when its terms appear.
-    - Output exactly two lines and nothing else: line 1 is the target language code \
-    (\(mine.rawValue) or \(theirs.rawValue)); line 2 is the translation.
+    - Output format, nothing else: line 1 is the target language code \
+    (\(mine.rawValue) or \(theirs.rawValue)); the following lines are the complete translation, \
+    keeping the paragraph breaks.
     """
 }
 

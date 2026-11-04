@@ -89,7 +89,8 @@ Rules:
 - Output only the {LANGS[target]} translation, nothing else."""
 
 
-def build_polish_text(setting: str, glossary: list[dict[str, Any]], context: list[str], text: str) -> str:
+def build_polish_text(setting: str, glossary: list[dict[str, Any]], context: list[str], text: str,
+                      limit: int | None = None) -> str:
     parts = [f"Setting: {setting}"]
     lines = [f"{g.get('source')} = {g.get('target')}" for g in glossary[:60]
              if isinstance(g, dict) and g.get("source") and g.get("target")]
@@ -98,7 +99,11 @@ def build_polish_text(setting: str, glossary: list[dict[str, Any]], context: lis
     ctx = [" ".join(str(c).split())[:MAX_CHARS] for c in context[-2:] if str(c).strip()]
     if ctx:
         parts.append("Context (earlier, do not translate):\n" + "\n".join(ctx))
-    parts.append("TRANSLATE:\n" + " ".join(text.split())[:MAX_CHARS])
+    if limit is None:
+        body = " ".join(text.split())[:MAX_CHARS]
+    else:  # typed text: keep paragraph breaks, allow long messages
+        body = "\n".join(" ".join(l.split()) for l in text.splitlines() if l.strip())[:limit]
+    parts.append("TRANSLATE:\n" + body)
     return "\n\n".join(parts)
 
 
@@ -170,14 +175,15 @@ def build_ask_text(setting: str, context: list[str], original: str, translation:
 
 def typed_instructions(mine: str, theirs: str) -> str:
     me, them = LANGS[mine], LANGS[theirs]
-    return (f"You translate short messages the user types during a live conversation in Canada. "
+    return (f"You translate messages the user types during a live conversation in Canada. "
             f"The user's language is {me}; the other person's language is {them}.\n"
             f"- If the text is written in {me}, translate it into natural, polite spoken {them} "
             f"that the user can show or play to the other person.\n"
             f"- Otherwise translate it into natural {me} so the user understands it.\n"
+            "- Translate the WHOLE text, every sentence. Never shorten, summarize or end with an ellipsis.\n"
             "- Keep numbers, times, amounts and names exact. Use the glossary when its terms appear.\n"
-            f"- Output exactly two lines and nothing else: line 1 is the target language code "
-            f"({mine} or {theirs}); line 2 is the translation.")
+            f"- Output format, nothing else: line 1 is the target language code ({mine} or {theirs}); "
+            "the following lines are the complete translation, keeping the paragraph breaks.")
 
 
 def parse_typed(out: str, mine: str, theirs: str) -> tuple[str, str] | None:

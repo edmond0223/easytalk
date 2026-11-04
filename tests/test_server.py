@@ -377,7 +377,7 @@ def test_ask(client, monkeypatch):
 
 def test_translate_typed(client, monkeypatch):
     seen = {}
-    replies = iter(["en\nI have another task right now.", "zh\n我明白了。", "nonsense"])
+    replies = iter(["en\nI have another task right now.", "zh\n我明白了。", "nonsense", "en\nDone."])
 
     def fake_stream(*, model, instructions, user_text, **kw):
         seen.update(instructions=instructions, user_text=user_text)
@@ -395,3 +395,7 @@ def test_translate_typed(client, monkeypatch):
     assert r.json()["target"] == "zh"
     assert client.post("/api/translate", json={"text": "?", "mine": "zh", "theirs": "en"}).status_code == 502
     assert client.post("/api/translate", json={"text": "  "}).status_code == 400
+    long_text = "第一段。" * 300 + "\n" + "最后一句。"
+    client.post("/api/translate", json={"text": long_text, "mine": "zh", "theirs": "en"})
+    assert seen["user_text"].endswith("最后一句。")
+    assert "Never shorten" in seen["instructions"]

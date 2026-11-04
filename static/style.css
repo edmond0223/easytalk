@@ -193,4 +193,5 @@ header { flex-wrap: wrap; row-gap: 6px; }
   background: var(--bg); color: var(--text); resize: none; max-height: 30vh; }
 .type-bar button { padding: 8px 16px; }
 .utt.typed { border-style: dashed; }
+.utt.typed .big, .utt.typed .small { white-space: pre-wrap; }
 .utt .tag.kbd { font-size: 12px; }
