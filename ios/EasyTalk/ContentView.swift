@@ -174,7 +174,7 @@ struct ContentView: View {
             } else {
                 Text(t.translation).font(.system(size: 21, weight: .semibold)).autoDirection(t.translation)
             }
-            Text(t.original).font(.footnote).foregroundStyle(.secondary).autoDirection(t.original)
+            Text(t.original.replacingOccurrences(of: "\\n\\s*\\n", with: "\n", options: .regularExpression)).font(.footnote).foregroundStyle(.secondary).autoDirection(t.original)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

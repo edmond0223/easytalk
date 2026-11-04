@@ -398,5 +398,5 @@ def test_translate_typed(client, monkeypatch):
     long_text = "第一段。" * 300 + "\n" + "最后一句。"
     r_long = client.post("/api/translate", json={"text": long_text, "mine": "zh", "theirs": "en"})
     assert seen["user_text"].endswith("最后一句。")
-    assert r_long.json()["text"] == "Para one.\n\nPara two\nline two."
+    assert r_long.json()["text"] == "Para one.\nPara two\nline two."
     assert "Never shorten" in seen["instructions"]

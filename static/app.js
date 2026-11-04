@@ -448,7 +448,7 @@ if (typeof document !== 'undefined') {
       ? `<button class="say" data-say="${escapeHtml(t.trans)}" data-lang="${t.target}" aria-label="朗读">🔊</button>` : '';
     return `<div class="utt me typed" data-i="${i}"><div class="utt-head"><span class="tag kbd">⌨️ ${toThem || t.pending ? '我' : '查意思'}</span>${say}`
       + '<button class="more" aria-label="更多">⋯</button></div>'
-      + `<div class="big" dir="auto">${big}</div><div class="small" dir="auto">${escapeHtml(t.orig)}</div></div>`;
+      + `<div class="big" dir="auto">${big}</div><div class="small" dir="auto">${escapeHtml(t.orig.replace(/\n\s*\n/g, '\n'))}</div></div>`;
   }
 
   $('transcript').addEventListener('scroll', () => {
