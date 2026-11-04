@@ -73,7 +73,7 @@ final class Speaker {
         if !lang.sonioxVoice {
             // e.g. Cantonese: go straight to the iPhone voice.
             if !recording {
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
                 try? AVAudioSession.sharedInstance().setActive(true)
             }
             speakWithSystemVoice(text, lang: lang)
@@ -81,7 +81,7 @@ final class Speaker {
         }
         let session = AVAudioSession.sharedInstance()
         if !recording {
-            try? session.setCategory(.playback, mode: .spokenAudio)
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
             try? session.setActive(true)
         }
         do {

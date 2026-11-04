@@ -87,6 +87,7 @@ final class TalkSession {
     private var client: SonioxClient?
     private var stopping = false
     private var interruptionObserver: NSObjectProtocol?
+    @ObservationIgnored private var keepaliveTask: Task<Void, Never>?
 
     // MARK: speakers
 
@@ -178,10 +179,9 @@ final class TalkSession {
                 forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
             ) { [weak self] note in
                 guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                      AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
                 Task { @MainActor in
-                    self?.errorMessage = "收音被打断（比如来电），已停止"
-                    self?.stop()
+                    if type == .began { self?.interrupted() } else { self?.interruptionEnded() }
                 }
             }
         } catch {
@@ -304,7 +304,36 @@ final class TalkSession {
         finishStop()
     }
 
+    /// Something else took the microphone (e.g. a phone call): pause, keep the
+    /// Soniox stream alive, and wait for the interruption to end.
+    private func interrupted() {
+        guard running, !stopping, keepaliveTask == nil else { return }
+        status = "已暂停（被打断）"
+        level = 0
+        keepaliveTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.client?.keepalive()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+
+    private func interruptionEnded() {
+        guard running, !stopping else { return }
+        keepaliveTask?.cancel()
+        keepaliveTask = nil
+        do {
+            try audio?.resume()
+            status = "正在听"
+        } catch {
+            errorMessage = "被打断后无法恢复收音，请重新点「开始」"
+            stop()
+        }
+    }
+
     private func finishStop() {
+        keepaliveTask?.cancel()
+        keepaliveTask = nil
         running = false
         stopping = false
         audio?.stop()

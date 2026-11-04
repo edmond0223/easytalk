@@ -27,6 +27,11 @@ final class SonioxClient {
     }
 
     /// Ask Soniox to finish: it returns the remaining tokens, then closes.
+    /// Keeps the stream open while no audio is being sent (e.g. during a phone call).
+    func keepalive() {
+        task?.send(.string(#"{"type":"keepalive"}"#)) { _ in }
+    }
+
     func end() {
         task?.send(.string("")) { _ in }
     }

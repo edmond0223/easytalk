@@ -25,8 +25,10 @@ final class AudioCapture {
 
     func start() throws {
         let session = AVAudioSession.sharedInstance()
+        // .mixWithOthers: a video or music playing in another app no longer
+        // interrupts listening (its sound is simply picked up by the mic).
         try session.setCategory(.playAndRecord, mode: .default,
-                                options: [.defaultToSpeaker, .allowBluetoothA2DP])
+                                options: [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers])
         try session.setActive(true)
 
         let input = engine.inputNode
@@ -39,6 +41,15 @@ final class AudioCapture {
         }
         engine.prepare()
         try engine.start()
+    }
+
+    /// Restart after an interruption (e.g. a phone call) has ended; the tap stays installed.
+    func resume() throws {
+        try AVAudioSession.sharedInstance().setActive(true)
+        if !engine.isRunning {
+            engine.prepare()
+            try engine.start()
+        }
     }
 
     func stop() {
