@@ -193,5 +193,8 @@ def parse_typed(out: str, mine: str, theirs: str) -> tuple[str, str] | None:
         return None
     code = lines[0].strip("`*: ").lower()
     if code in (mine, theirs) and len(lines) > 1:
-        return code, "\n".join(lines[1:]).strip()
+        body = out.strip().split("\n", 1)[1]
+        paras = re.split(r"\n\s*\n", body)
+        return code, "\n\n".join("\n".join(l.strip() for l in p.splitlines() if l.strip())
+                                 for p in paras if p.strip())
     return None

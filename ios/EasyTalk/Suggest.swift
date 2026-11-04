@@ -138,5 +138,14 @@ func parseTyped(_ out: String, mine: Lang, theirs: Lang) -> (Lang, String)? {
     let code = lines[0].trimmingCharacters(in: CharacterSet(charactersIn: "`*: ")).lowercased()
     let target: Lang? = code == mine.rawValue ? mine : code == theirs.rawValue ? theirs : nil
     guard let target else { return nil }
-    return (target, lines[1...].joined(separator: "\n"))
+    // Everything after line 1, keeping paragraph breaks (one blank line between paragraphs).
+    let trimmed = out.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let firstBreak = trimmed.firstIndex(where: \.isNewline) else { return nil }
+    let paragraphs = String(trimmed[firstBreak...])
+        .replacingOccurrences(of: "\\n[ \\t]*\\n\\s*", with: "\u{1}", options: .regularExpression)
+        .split(separator: "\u{1}")
+        .map { p in p.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "\n") }
+        .filter { !$0.isEmpty }
+    return (target, paragraphs.joined(separator: "\n\n"))
 }

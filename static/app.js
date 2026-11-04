@@ -167,7 +167,7 @@ function markNumbers(raw) {
 
 // Soniox puts spaces between Chinese clauses ("出来， 而且"); drop spaces
 // that sit between Chinese characters or after Chinese punctuation.
-const CJK_SPACE_RE = /([\u3000-\u30ff\uff00-\uffef\u4e00-\u9fff])\s+(?=[\u3000-\u30ff\uff00-\uffef\u4e00-\u9fff“‘（《「])/g;
+const CJK_SPACE_RE = /([\u3000-\u30ff\uff00-\uffef\u4e00-\u9fff])[^\S\n]+(?=[\u3000-\u30ff\uff00-\uffef\u4e00-\u9fff“‘（《「])/g;
 function tidyCjk(text) {
   return text.replace(CJK_SPACE_RE, '$1');
 }
