@@ -258,12 +258,26 @@ if (typeof document !== 'undefined') {
     polishing: new Set(),
     spoken: new Set(),
     muted: false,           // mic sends silence while we speak
+    typed: [],              // typed messages: { after, orig, trans, target, pending, error }
   };
   [state.mine, state.theirs] = langPair(store.get('et-mine', 'zh'), store.get('et-theirs', 'en'));
 
   /* ---------- languages ---------- */
 
-  function utKey(u) { return tidyCjk(plainText(u.en)); }
+  function utKey(u) { return u.typed ? u.typed.orig : tidyCjk(plainText(u.en)); }
+
+  // Spoken utterances and typed messages, in the order they happened.
+  function timeline(utts = currentUtts()) {
+    const items = [];
+    const typed = state.typed;
+    let k = 0;
+    utts.forEach((u, i) => {
+      while (k < typed.length && typed[k].after <= i) items.push({ typed: typed[k++] });
+      items.push(u);
+    });
+    while (k < typed.length) items.push({ typed: typed[k++] });
+    return items;
+  }
   // Soniox reports language codes ("zh" also for Cantonese); turn them into our languages.
   function langOfCode(code) {
     if (!code) return code;
@@ -299,6 +313,7 @@ if (typeof document !== 'undefined') {
   }
 
   function plainIn(u, lang) {
+    if (u.typed) return lang === u.typed.target ? (u.typed.trans || '') : u.typed.orig;
     if (partIn(u, lang) === 'orig') return utKey(u);
     const p = state.polished.get(utKey(u));
     return p ? p.text : tidyCjk(plainText(u.zh));
@@ -379,14 +394,15 @@ if (typeof document !== 'undefined') {
     const box = $('transcript');
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
     const utts = currentUtts();
-    $('empty-hint').classList.toggle('hidden', utts.length > 0);
+    $('empty-hint').classList.toggle('hidden', utts.length > 0 || state.typed.length > 0);
     const lecture = state.mode === 'lecture';
-    const shown = utts.slice(lecture ? -300 : -60);
+    const shown = timeline(utts).slice(lecture ? -300 : -60);
     shownUtts = [];
     let html = '';
     if (lecture) {
       const speakers = new Set(utts.map((u) => u.speaker));
       for (const u of shown) {
+        if (u.typed) { html += typedHtml(u); shownUtts.push(u); continue; }
         const big = htmlIn(u, state.mine);
         const small = htmlIn(u, state.theirs);
         if (!big && !small) continue;
@@ -396,6 +412,7 @@ if (typeof document !== 'undefined') {
       }
     }
     for (const u of lecture ? [] : shown) {
+      if (u.typed) { html += typedHtml(u); shownUtts.push(u); continue; }
       const isMe = isMine(u);
       const inTheirs = htmlIn(u, state.theirs, { unsure: !isMe });
       const inMine = htmlIn(u, state.mine);
@@ -421,6 +438,19 @@ if (typeof document !== 'undefined') {
     $('jump').classList.toggle('hidden', nearBottom || !utts.length);
   }
 
+  function typedHtml(u) {
+    const t = u.typed;
+    const i = shownUtts.length;
+    const toThem = t.target === state.theirs;
+    const big = t.pending ? '<span class="muted">ChatGPT 翻译中…</span>'
+      : t.error ? `<span class="error">${escapeHtml(t.error)}</span>` : markNumbers(t.trans);
+    const say = !t.pending && !t.error && t.trans
+      ? `<button class="say" data-say="${escapeHtml(t.trans)}" data-lang="${t.target}" aria-label="朗读">🔊</button>` : '';
+    return `<div class="utt me typed" data-i="${i}"><div class="utt-head"><span class="tag kbd">⌨️ ${toThem || t.pending ? '我' : '查意思'}</span>${say}`
+      + '<button class="more" aria-label="更多">⋯</button></div>'
+      + `<div class="big" dir="auto">${big}</div><div class="small" dir="auto">${escapeHtml(t.orig)}</div></div>`;
+  }
+
   $('transcript').addEventListener('scroll', () => {
     const box = $('transcript');
     if (box.scrollHeight - box.scrollTop - box.clientHeight < 120) $('jump').classList.add('hidden');
@@ -433,7 +463,7 @@ if (typeof document !== 'undefined') {
 
   $('transcript').addEventListener('click', (e) => {
     const sayBtn = e.target.closest('.say');
-    if (sayBtn) { speak(sayBtn.dataset.say, state.theirs); return; }
+    if (sayBtn) { speak(sayBtn.dataset.say, sayBtn.dataset.lang || state.theirs); return; }
     const moreBtn = e.target.closest('.more');
     if (moreBtn) { openCaptionMenu(moreBtn.closest('[data-i]')); return; }
     const btn = e.target.closest('button.tag');
@@ -447,8 +477,11 @@ if (typeof document !== 'undefined') {
   /* ---------- suggestions ---------- */
 
   function conversationTurns() {
-    return currentUtts()
-      .map((u) => ({ who: isMine(u) ? 'me' : 'them', text: utKey(u), speaker: u.speaker }))
+    return timeline()
+      .filter((u) => !u.typed || (u.typed.trans && u.typed.target === state.theirs))
+      .map((u) => (u.typed
+        ? { who: 'me', text: u.typed.orig + (u.typed.trans ? ` (said as: ${u.typed.trans})` : ''), speaker: 'typed' }
+        : { who: isMine(u) ? 'me' : 'them', text: utKey(u), speaker: u.speaker }))
       .filter((t) => t.text)
       .slice(-12);
   }
@@ -964,6 +997,7 @@ if (typeof document !== 'undefined') {
     state.polished.clear();
     state.polishing.clear();
     state.spoken.clear();
+    state.typed = [];
     $('suggest').classList.add('hidden');
     $('suggest-list').innerHTML = '';
     render();
@@ -1021,11 +1055,12 @@ if (typeof document !== 'undefined') {
     const utts = currentUtts();
     const speakers = new Set(utts.map((u) => u.speaker));
     const lines = [];
-    for (const u of utts) {
+    for (const u of timeline(utts)) {
       const a = plainIn(u, state.theirs);
       const b = plainIn(u, state.mine);
       if (!a && !b) continue;
-      if (speakers.size > 1) lines.push(`【${speakerName(u.speaker)}】`);
+      if (u.typed) lines.push('【我（打字）】');
+      else if (speakers.size > 1) lines.push(`【${speakerName(u.speaker)}】`);
       if (a) lines.push(a);
       if (b) lines.push(b);
       lines.push('');
@@ -1066,6 +1101,52 @@ if (typeof document !== 'undefined') {
     toast(state.running ? `已保存 ${n} 个词，下次点「开始」时生效` : `已保存 ${n} 个词`, 2500);
   });
 
+  /* ---------- typed text ---------- */
+
+  async function sendTyped(text) {
+    const utts = currentUtts();
+    const entry = { after: utts.length, orig: text, trans: '', target: state.theirs, pending: true, error: '' };
+    state.typed.push(entry);
+    render();
+    const box = $('transcript');
+    box.scrollTop = box.scrollHeight;
+    const context = utts.filter((u) => utKey(u)).slice(-4).map(utKey);
+    try {
+      const res = await api('/api/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, mine: state.mine, theirs: state.theirs, setting: polishSetting(),
+          glossary: parseTerms(state.termsText).translationTerms, context }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      entry.target = data.target;
+      entry.trans = NO_SPACES[data.target] ? tidyCjk(data.text) : data.text;
+      if (entry.target === state.theirs && state.autoSpeak) speak(entry.trans, state.theirs);
+    } catch (err) {
+      entry.error = `翻译失败：${err.message}`;
+    } finally {
+      entry.pending = false;
+      render();
+    }
+  }
+
+  $('type-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('type-input').value.trim();
+    if (!text) return;
+    $('type-input').value = '';
+    $('type-input').style.height = '';
+    sendTyped(text);
+  });
+  $('type-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('type-form').requestSubmit(); }
+  });
+  $('type-input').addEventListener('input', () => {
+    const el = $('type-input');
+    el.style.height = '';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  });
+
   /* ---------- caption menu: copy / ask ChatGPT ---------- */
 
   let menuUtt = null;
@@ -1086,6 +1167,7 @@ if (typeof document !== 'undefined') {
 
   // The translation shown for this caption (polished if available).
   function translationOf(u) {
+    if (u.typed) return u.typed.trans || '';
     const p = state.polished.get(utKey(u));
     return p ? p.text : tidyCjk(plainText(u.zh));
   }

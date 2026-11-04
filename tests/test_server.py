@@ -373,3 +373,25 @@ def test_ask(client, monkeypatch):
     for part in ["THEM: Hoisin.", "sour sweet chili sauce", "什么是酸甜辣椒酱", "You: 一种蘸酱。", "User follow-up: T&T 有卖吗？"]:
         assert part in seen["user_text"], part
     assert client.post("/api/ask", json={"original": "  "}).status_code == 400
+
+
+def test_translate_typed(client, monkeypatch):
+    seen = {}
+    replies = iter(["en\nI have another task right now.", "zh\n我明白了。", "nonsense"])
+
+    def fake_stream(*, model, instructions, user_text, **kw):
+        seen.update(instructions=instructions, user_text=user_text)
+        yield next(replies)
+
+    monkeypatch.setattr(appmod.cp, "stream_text", fake_stream)
+    monkeypatch.setattr(appmod, "_suggest_model", lambda: "gpt-test")
+    assert client.post("/api/translate", json={"text": "x"}).status_code == 401
+    login(client)
+    r = client.post("/api/translate", json={"text": "我现在手头还有别的活。", "mine": "zh", "theirs": "en"})
+    assert r.json() == {"target": "en", "text": "I have another task right now."}
+    assert "user's language is Simplified Chinese" in seen["instructions"]
+    assert "TRANSLATE:\n我现在手头还有别的活。" in seen["user_text"]
+    r = client.post("/api/translate", json={"text": "Got it.", "mine": "zh", "theirs": "en"})
+    assert r.json()["target"] == "zh"
+    assert client.post("/api/translate", json={"text": "?", "mine": "zh", "theirs": "en"}).status_code == 502
+    assert client.post("/api/translate", json={"text": "  "}).status_code == 400

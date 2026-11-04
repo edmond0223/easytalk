@@ -6,6 +6,8 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var confirmClear = false
     @State private var askItem: AskItem?
+    @State private var typedText = ""
+    @FocusState private var typing: Bool
     @AppStorage(Prefs.fontSize) private var fontSize: Double = 24
     @AppStorage("zhOnly") private var mineOnly = false
     @AppStorage(Prefs.suggestEnabled) private var suggestOn = true
@@ -29,6 +31,7 @@ struct ContentView: View {
 
                 transcript
 
+                typeBar
                 if session.mode == .chat {
                     if suggestOn { SuggestionPanel(session: session) }
                     PhraseBar(session: session, suggestOn: $suggestOn, autoSpeak: $autoSpeak)
@@ -69,27 +72,32 @@ struct ContentView: View {
 
     // MARK: transcript
 
-    private var visible: [Utterance] {
-        session.utterances.filter { !$0.enText.isEmpty || !$0.zhText.isEmpty }
-    }
+    private var visible: [TimelineItem] { session.timeline }
 
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if visible.isEmpty { HintView(mode: session.mode, mine: session.mine, theirs: session.theirs) }
-                    ForEach(visible) { u in
-                        if session.mode == .lecture {
-                            ParagraphView(big: session.text(u, in: session.mine),
-                                          small: session.text(u, in: session.theirs),
-                                          speaker: session.distinctSpeakers > 1 ? session.speakerName(u.speaker) : nil,
-                                          pending: u.hasPending, fontSize: fontSize, mineOnly: mineOnly)
-                                .contextMenu { captionMenu(u) }
-                        } else {
-                            bubble(u)
-                                .contextMenu { captionMenu(u) }
-                                .padding(.leading, session.isMine(u) ? 40 : 0)
-                                .padding(.trailing, session.isMine(u) ? 0 : 40)
+                    ForEach(visible) { item in
+                        switch item {
+                        case .typed(let t):
+                            typedBubble(t)
+                                .contextMenu { typedMenu(t) }
+                                .padding(.leading, 40)
+                        case .spoken(let u):
+                            if session.mode == .lecture {
+                                ParagraphView(big: session.text(u, in: session.mine),
+                                              small: session.text(u, in: session.theirs),
+                                              speaker: session.distinctSpeakers > 1 ? session.speakerName(u.speaker) : nil,
+                                              pending: u.hasPending, fontSize: fontSize, mineOnly: mineOnly)
+                                    .contextMenu { captionMenu(u) }
+                            } else {
+                                bubble(u)
+                                    .contextMenu { captionMenu(u) }
+                                    .padding(.leading, session.isMine(u) ? 40 : 0)
+                                    .padding(.trailing, session.isMine(u) ? 0 : 40)
+                            }
                         }
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -117,6 +125,71 @@ struct ContentView: View {
         }
         Divider()
         Button { askItem = session.askItem(for: u) } label: { Label("询问 ChatGPT", systemImage: "sparkles") }
+    }
+
+    // MARK: typed text
+
+    private var typeBar: some View {
+        HStack(spacing: 8) {
+            TextField("输入文字，ChatGPT 翻译…", text: $typedText, axis: .vertical)
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .focused($typing)
+                .submitLabel(.send)
+                .onSubmit(sendTyped)
+            Button("翻译", action: sendTyped)
+                .buttonStyle(.borderedProminent)
+                .disabled(typedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    private func sendTyped() {
+        let text = typedText
+        typedText = ""
+        session.sendTyped(text)
+    }
+
+    private func typedBubble(_ t: TypedEntry) -> some View {
+        let toThem = t.target == session.theirs
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(toThem || t.pending ? "⌨️ 我" : "⌨️ 查意思")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if !t.pending, t.error == nil, !t.translation.isEmpty {
+                    Button { Speaker.shared.speak(t.translation, lang: t.target) } label: {
+                        Image(systemName: "speaker.wave.2.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+            if t.pending {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("ChatGPT 翻译中…").foregroundStyle(.secondary) }
+            } else if let error = t.error {
+                Text(error).foregroundStyle(.red)
+            } else {
+                Text(t.translation).font(.system(size: 21, weight: .semibold)).autoDirection(t.translation)
+            }
+            Text(t.original).font(.footnote).foregroundStyle(.secondary).autoDirection(t.original)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.blue.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(Color.blue.opacity(0.4)))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder private func typedMenu(_ t: TypedEntry) -> some View {
+        Button { UIPasteboard.general.string = t.original } label: { Label("复制原文", systemImage: "doc.on.doc") }
+        if !t.translation.isEmpty {
+            Button { UIPasteboard.general.string = t.translation } label: { Label("复制翻译", systemImage: "character.book.closed") }
+            Divider()
+            Button { askItem = session.askItem(for: t) } label: { Label("询问 ChatGPT", systemImage: "sparkles") }
+        }
     }
 
     private func bubble(_ u: Utterance) -> some View {
@@ -191,10 +264,19 @@ struct ContentView: View {
         let topic = UserDefaults.standard.string(forKey: Prefs.topic) ?? ""
         if session.mode == .lecture, !topic.isEmpty { lines.append("主题：\(topic)") }
         lines.append("")
-        for u in visible {
-            if multi { lines.append("【\(session.speakerName(u.speaker))】") }
-            let a = session.text(u, in: session.theirs)
-            let b = session.text(u, in: session.mine)
+        for item in visible {
+            let a: String, b: String
+            switch item {
+            case .typed(let t):
+                guard !t.translation.isEmpty else { continue }
+                lines.append("【我（打字）】")
+                a = t.original
+                b = t.translation
+            case .spoken(let u):
+                if multi { lines.append("【\(session.speakerName(u.speaker))】") }
+                a = session.text(u, in: session.theirs)
+                b = session.text(u, in: session.mine)
+            }
             if !a.isEmpty { lines.append(a) }
             if !b.isEmpty { lines.append(b) }
             lines.append("")

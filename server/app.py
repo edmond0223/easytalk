@@ -25,6 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from . import chatgpt_plan as cp
 from .keychain import PASSCODE_ACCOUNT, SONIOX_ACCOUNT, KeychainError, read_secret
 from .suggest import (BUILTIN_PHRASES, LANGS, SCENES, VOICE_CODES, ask_instructions, build_ask_text,
+                      parse_typed, typed_instructions,
                       build_polish_text, build_user_text, instructions, lang_pair, parse_line,
                       phrases_request, polish_instructions)
 
@@ -476,3 +477,38 @@ async def ask(request: Request) -> StreamingResponse:
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ------------------------------------------------------------------ typed text
+
+@app.post("/api/translate")
+async def translate(request: Request) -> JSONResponse:
+    """Translate a typed message: my language -> theirs, anything else -> mine."""
+    _require_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad json") from None
+    text = str(body.get("text") or "").strip()[:1000]
+    if not text:
+        raise HTTPException(status_code=400, detail="没有要翻译的内容")
+    mine, theirs = lang_pair(body.get("mine"), body.get("theirs"))
+    setting = " ".join(str(body.get("setting") or "Everyday conversation in Canada.").split())[:300]
+    glossary = body.get("glossary") if isinstance(body.get("glossary"), list) else []
+    context = body.get("context") if isinstance(body.get("context"), list) else []
+    user_text = build_polish_text(setting, glossary, context, text)
+    prompt_instructions = typed_instructions(mine, theirs)
+
+    def run() -> str:
+        return "".join(cp.stream_text(model=_suggest_model(), instructions=prompt_instructions,
+                                      user_text=user_text))
+
+    try:
+        out = await asyncio.to_thread(run)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=_friendly_error(exc).replace("建议回复", "翻译")) from None
+    parsed = parse_typed(out, mine, theirs)
+    if not parsed:
+        raise HTTPException(status_code=502, detail="翻译失败，请再试一次")
+    target, translation = parsed
+    return JSONResponse({"target": target, "text": translation})

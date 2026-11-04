@@ -186,3 +186,11 @@ header { flex-wrap: wrap; row-gap: 6px; }
   .topic { max-width: 42vw; }
   header select { padding: 5px 6px; }
 }
+
+/* ---------- typed text ---------- */
+.type-bar { display: flex; gap: 8px; padding: 8px 12px; background: var(--panel); border-top: 1px solid var(--border); }
+.type-bar textarea { flex: 1; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); resize: none; max-height: 30vh; }
+.type-bar button { padding: 8px 16px; }
+.utt.typed { border-style: dashed; }
+.utt .tag.kbd { font-size: 12px; }

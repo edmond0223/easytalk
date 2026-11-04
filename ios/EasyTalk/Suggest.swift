@@ -112,3 +112,29 @@ func buildPolishPrompt(setting: String, glossary: [[String: String]], context: [
     parts.append("TRANSLATE:\n\(text)")
     return parts.joined(separator: "\n\n")
 }
+
+// MARK: - typed text
+
+func typedInstructions(mine: Lang, theirs: Lang) -> String {
+    """
+    You translate short messages the user types during a live conversation in Canada. \
+    The user's language is \(mine.promptName); the other person's language is \(theirs.promptName).
+    - If the text is written in \(mine.promptName), translate it into natural, polite spoken \(theirs.promptName) \
+    that the user can show or play to the other person.
+    - Otherwise translate it into natural \(mine.promptName) so the user understands it.
+    - Keep numbers, times, amounts and names exact. Use the glossary when its terms appear.
+    - Output exactly two lines and nothing else: line 1 is the target language code \
+    (\(mine.rawValue) or \(theirs.rawValue)); line 2 is the translation.
+    """
+}
+
+/// (target language, translation) from the model's two-line answer.
+func parseTyped(_ out: String, mine: Lang, theirs: Lang) -> (Lang, String)? {
+    let lines = out.split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    guard lines.count > 1 else { return nil }
+    let code = lines[0].trimmingCharacters(in: CharacterSet(charactersIn: "`*: ")).lowercased()
+    let target: Lang? = code == mine.rawValue ? mine : code == theirs.rawValue ? theirs : nil
+    guard let target else { return nil }
+    return (target, lines[1...].joined(separator: "\n"))
+}

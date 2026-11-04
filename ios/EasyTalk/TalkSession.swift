@@ -35,6 +35,30 @@ enum TalkScene: String, CaseIterable, Identifiable {
     }
 }
 
+/// A message the user typed instead of speaking.
+struct TypedEntry: Identifiable, Equatable {
+    let id = UUID()
+    let after: Int          // number of utterances that existed when it was sent
+    let original: String
+    var translation = ""
+    var target: Lang
+    var pending = true
+    var error: String?
+}
+
+/// One row of the transcript: something said, or something typed.
+enum TimelineItem: Identifiable {
+    case spoken(Utterance)
+    case typed(TypedEntry)
+
+    var id: String {
+        switch self {
+        case .spoken(let u): return "s\(u.id)"
+        case .typed(let t): return "t\(t.id.uuidString)"
+        }
+    }
+}
+
 enum Prefs {
     static let scene = "scene", topic = "topic", terms = "terms", mode = "mode", fontSize = "fontSize"
     static let chatgptModel = "chatgptModel", chatgptModels = "chatgptModels"
@@ -68,6 +92,7 @@ final class TalkSession {
     var me: Set<String> = []
     var errorMessage: String?
     private(set) var suggestions: [Suggestion] = []
+    private(set) var typed: [TypedEntry] = []
     private(set) var suggestStatus: SuggestStatus = .idle
     private var suggestTask: Task<Void, Never>?
     private var lastSuggestKey = ""
@@ -218,7 +243,73 @@ final class TalkSession {
         polishedLang = [:]
         polishing = []
         spokenKeys = []
+        typed = []
         rebuild()
+    }
+
+    // MARK: timeline & typed text
+
+    /// Spoken utterances and typed messages, in the order they happened.
+    var timeline: [TimelineItem] {
+        var items: [TimelineItem] = []
+        var k = 0
+        for (i, u) in utterances.enumerated() {
+            while k < typed.count, typed[k].after <= i { items.append(.typed(typed[k])); k += 1 }
+            if !u.enText.isEmpty || !u.zhText.isEmpty { items.append(.spoken(u)) }
+        }
+        while k < typed.count { items.append(.typed(typed[k])); k += 1 }
+        return items
+    }
+
+    /// Translate a typed message with ChatGPT: my language -> theirs, anything else -> mine.
+    func sendTyped(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let entry = TypedEntry(after: utterances.count, original: text, target: theirs)
+        typed.append(entry)
+        revision += 1
+        let index = typed.count - 1
+        guard ChatGPTStore.connected else {
+            typed[index].pending = false
+            typed[index].error = "还没有连接 ChatGPT，请在设置里连接后再试"
+            return
+        }
+        let defaults = UserDefaults.standard
+        let glossary = parseTerms(defaults.string(forKey: Prefs.terms) ?? "").translations
+        let context = utterances.map(\.enText).filter { !$0.isEmpty }.suffix(4)
+        let prompt = buildPolishPrompt(setting: settingDescription, glossary: glossary,
+                                       context: Array(context), text: text)
+        let instructions = typedInstructions(mine: mine, theirs: theirs)
+        let model = defaults.string(forKey: Prefs.chatgptModel).flatMap { $0.isEmpty ? nil : $0 } ?? "gpt-6-luna"
+        let (m, t) = (mine, theirs)
+        Task { [weak self] in
+            var out = ""
+            var failure: String?
+            do {
+                for try await d in ChatGPTClient.streamText(model: model, instructions: instructions, userText: prompt) {
+                    out += d
+                }
+            } catch {
+                failure = friendlyChatGPTError(error).replacingOccurrences(of: "建议回答", with: "翻译")
+            }
+            guard let self, index < self.typed.count, self.typed[index].id == entry.id else { return }
+            self.typed[index].pending = false
+            if let parsed = parseTyped(out, mine: m, theirs: t) {
+                let (target, translation) = parsed
+                self.typed[index].target = target
+                self.typed[index].translation = target.noSpaces ? Utterance.tidyChinese(translation) : translation
+                if target == t, Prefs.autoSpeakOn { Speaker.shared.speak(self.typed[index].translation, lang: t) }
+            } else {
+                self.typed[index].error = failure ?? "翻译失败，请再试一次"
+            }
+            self.revision += 1
+        }
+    }
+
+    func askItem(for t: TypedEntry) -> AskItem {
+        AskItem(original: t.original, translation: t.translation,
+                context: utterances.map(\.enText).filter { !$0.isEmpty }.suffix(6).map { "THEM: \($0)" },
+                setting: settingDescription, mine: mine)
     }
 
     // MARK: Soniox
@@ -421,10 +512,15 @@ final class TalkSession {
     // MARK: suggestions
 
     private func conversationTurns() -> [Turn] {
-        Array(utterances
-            .map { Turn(isMe: isMine($0), text: $0.enText) }
-            .filter { !$0.text.isEmpty }
-            .suffix(12))
+        Array(timeline.compactMap { item -> Turn? in
+            switch item {
+            case .spoken(let u):
+                return u.enText.isEmpty ? nil : Turn(isMe: isMine(u), text: u.enText)
+            case .typed(let t):
+                guard !t.translation.isEmpty, t.target == theirs else { return nil }
+                return Turn(isMe: true, text: "\(t.original) (said as: \(t.translation))")
+            }
+        }.suffix(12))
     }
 
     /// After the other person finishes a turn, ask ChatGPT for replies.

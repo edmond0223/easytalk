@@ -164,3 +164,28 @@ def build_ask_text(setting: str, context: list[str], original: str, translation:
     if follow_up.strip():
         parts.append(f"User follow-up: {clip(follow_up)}")
     return "\n\n".join(parts)
+
+
+# ------------------------------------------------------------------ typed text
+
+def typed_instructions(mine: str, theirs: str) -> str:
+    me, them = LANGS[mine], LANGS[theirs]
+    return (f"You translate short messages the user types during a live conversation in Canada. "
+            f"The user's language is {me}; the other person's language is {them}.\n"
+            f"- If the text is written in {me}, translate it into natural, polite spoken {them} "
+            f"that the user can show or play to the other person.\n"
+            f"- Otherwise translate it into natural {me} so the user understands it.\n"
+            "- Keep numbers, times, amounts and names exact. Use the glossary when its terms appear.\n"
+            f"- Output exactly two lines and nothing else: line 1 is the target language code "
+            f"({mine} or {theirs}); line 2 is the translation.")
+
+
+def parse_typed(out: str, mine: str, theirs: str) -> tuple[str, str] | None:
+    """(target code, translation) from the model's two-line answer."""
+    lines = [l.strip() for l in out.strip().splitlines() if l.strip()]
+    if not lines:
+        return None
+    code = lines[0].strip("`*: ").lower()
+    if code in (mine, theirs) and len(lines) > 1:
+        return code, "\n".join(lines[1:]).strip()
+    return None
