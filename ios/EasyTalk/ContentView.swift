@@ -104,6 +104,7 @@ struct ContentView: View {
                 }
                 .padding()
             }
+            .scrollDismissesKeyboard(.interactively)  // drag the chat down to hide the keyboard
             .onChange(of: session.revision) {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
@@ -149,6 +150,7 @@ struct ContentView: View {
     private func sendTyped() {
         let text = typedText
         typedText = ""
+        typing = false  // hide the keyboard to make room for the translation
         session.sendTyped(text)
     }
 
