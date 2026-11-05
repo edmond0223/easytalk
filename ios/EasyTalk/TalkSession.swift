@@ -35,6 +35,61 @@ enum TalkScene: String, CaseIterable, Identifiable {
     }
 }
 
+extension TalkScene {
+    /// Words that come up in this scene, passed to Soniox as context terms so it
+    /// favours them ("garlic" over "got it").
+    var terms: [String] {
+        switch self {
+        case .work, .shop: return TalkScene.grocery
+        default: return []
+        }
+    }
+    static let grocery: [String] = [
+        "garlic", "ginger", "green onion", "scallion", "onion", "shallot", "cilantro", "bok choy",
+        "Shanghai bok choy", "napa cabbage", "cabbage", "gai lan", "choy sum", "spinach", "lettuce", "celery",
+        "broccoli", "cauliflower", "eggplant", "zucchini", "cucumber", "bell pepper", "chili pepper", "jalapeño",
+        "tomato", "potato", "sweet potato", "yam", "taro", "carrot", "daikon", "radish",
+        "lotus root", "bean sprouts", "snow peas", "green beans", "corn", "mushroom", "shiitake", "enoki",
+        "king oyster mushroom", "tofu", "bean curd", "pumpkin", "squash", "bitter melon", "winter melon", "okra",
+        "asparagus", "kale", "basil", "lemongrass", "mango", "papaya", "durian", "lychee",
+        "longan", "dragon fruit", "persimmon", "pomelo", "mandarin orange", "grapefruit", "kiwi", "avocado",
+        "banana", "pineapple", "watermelon", "cantaloupe", "honeydew", "blueberries", "strawberries", "grapes",
+        "pear", "Asian pear", "apple", "peach", "plum", "cherries", "rice", "jasmine rice",
+        "rice noodles", "vermicelli", "udon", "ramen", "dumplings", "soy sauce", "oyster sauce", "sesame oil",
+        "vinegar", "flour", "sugar", "salt", "eggs", "milk", "yogurt", "butter",
+        "cheese", "bread", "pork belly", "ground pork", "spare ribs", "chicken thighs", "chicken breast", "chicken wings",
+        "beef", "brisket", "lamb", "shrimp", "prawns", "salmon", "tilapia", "squid",
+        "scallops", "crab", "lobster", "produce", "aisle", "shelf", "bin", "pallet",
+        "cart", "basket", "scale", "price tag", "barcode", "receipt", "refund", "exchange",
+        "loyalty card", "PC Optimum", "debit", "cashier", "checkout", "self-checkout", "bag", "expiry date",
+        "best before", "markdown", "on sale", "restock", "inventory", "cooler", "freezer", "backroom",
+        "shift", "break", "supervisor", "manager", "coworker", "customer",
+    ]
+}
+
+/// User terms first, then extra ones, without duplicates.
+func mergeTerms(_ user: [String], _ extra: [String], max: Int = 400) -> [String] {
+    var out: [String] = []
+    var seen = Set<String>()
+    for t in user + extra where seen.insert(t.lowercased()).inserted {
+        out.append(t)
+        if out.count >= max { break }
+    }
+    return out
+}
+
+/// Words spelled out letter by letter ("G-A-R-L-I-C") → ["garlic"].
+func spelledWords(_ text: String) -> [String] {
+    guard let re = try? NSRegularExpression(pattern: "(?<![A-Za-z])[A-Za-z](?:[-.][A-Za-z]){2,}(?![A-Za-z])") else { return [] }
+    var out: [String] = []
+    for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+        guard let r = Range(m.range, in: text) else { continue }
+        let word = text[r].filter { $0 != "-" && $0 != "." }.lowercased()
+        if !out.contains(word) { out.append(word) }
+    }
+    return out
+}
+
 /// A message the user typed instead of speaking.
 struct TypedEntry: Identifiable, Equatable {
     let id = UUID()
@@ -91,6 +146,8 @@ final class TalkSession {
     private(set) var speakerNumbers: [String: Int] = [:]
     var me: Set<String> = []
     var errorMessage: String?
+    /// A short note shown over the captions for a few seconds.
+    var notice: String?
     private(set) var suggestions: [Suggestion] = []
     private(set) var typed: [TypedEntry] = []
     private(set) var suggestStatus: SuggestStatus = .idle
@@ -331,7 +388,8 @@ final class TalkSession {
         }
         var context: [String: Any] = ["general": general]
         let parsed = parseTerms(defaults.string(forKey: Prefs.terms) ?? "")
-        if !parsed.terms.isEmpty { context["terms"] = parsed.terms }
+        let allTerms = mergeTerms(parsed.terms, scene.terms)
+        if !allTerms.isEmpty { context["terms"] = allTerms }
         if !parsed.translations.isEmpty { context["translation_terms"] = parsed.translations }
 
         var config: [String: Any] = [
@@ -379,6 +437,7 @@ final class TalkSession {
         rebuild()
         if sawEnd {
             polishFinished()
+            learnSpelled()
             if mode == .chat {
                 maybeSuggest()
                 maybeAutoSpeak()
@@ -466,6 +525,24 @@ final class TalkSession {
         let orig = u.enText.isEmpty ? translation(for: u) : u.enText
         return AskItem(original: orig, translation: text(u, in: mine), context: context,
                        setting: settingDescription, mine: mine)
+    }
+
+    /// A spelled-out word means recognition missed it: add it to the word list
+    /// so Soniox favours it from the next start.
+    private func learnSpelled() {
+        let defaults = UserDefaults.standard
+        let current = defaults.string(forKey: Prefs.terms) ?? ""
+        var known = Set(parseTerms(current).terms.map { $0.lowercased() })
+        var added: [String] = []
+        for u in utterances.suffix(3) where u.ended {
+            for w in spelledWords(u.enText) where w.count >= 3 && known.insert(w).inserted {
+                added.append(w)
+            }
+        }
+        guard !added.isEmpty else { return }
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        defaults.set((trimmed.isEmpty ? "" : trimmed + "\n") + added.joined(separator: "\n"), forKey: Prefs.terms)
+        notice = "已把 \(added.joined(separator: "、")) 加入词表，下次点「开始」时生效"
     }
 
     /// Send each newly finished sentence to ChatGPT for a fluent translation.

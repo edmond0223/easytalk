@@ -1,6 +1,6 @@
 // Run: node tests/test_frontend_logic.js
 const assert = require('assert');
-const { buildUtterances, plainText, renderParts, markNumbers, parseTerms, tidyCjk } = require('../static/app.js');
+const { buildUtterances, plainText, renderParts, markNumbers, parseTerms, tidyCjk, mergeTerms, spelledWords, SCENE_TERMS } = require('../static/app.js');
 
 const T = (text, extra = {}) => ({ text, is_final: true, ...extra });
 const O = (text, speaker, extra = {}) => T(text, { speaker, translation_status: 'original', ...extra });
@@ -130,4 +130,15 @@ console.log('frontend logic: all tests passed');
   assert.strictEqual(countSentences('سلام. حالتون چطوره؟'), 2);
   assert.strictEqual(countSentences('Xin chào. Bạn khỏe không?'), 2);
   console.log('fa/vi: all tests passed');
+}
+
+// 12. Scene vocabulary and spelled-out words.
+{
+  assert.deepStrictEqual(spelledWords('G-A-R-L-I-C, got it.'), ['garlic']);
+  assert.deepStrictEqual(spelledWords('It is spelled G.A.R.L.I.C.'), ['garlic']);
+  assert.deepStrictEqual(spelledWords('Got it. e.g. a well-known T-shirt'), []);
+  assert.ok(SCENE_TERMS.work.includes('garlic'));
+  const merged = mergeTerms(['Garlic', 'OHIP'], ['garlic', 'ginger']);
+  assert.deepStrictEqual(merged, ['Garlic', 'OHIP', 'ginger']);
+  console.log('scene terms: all tests passed');
 }

@@ -30,6 +30,20 @@ struct ContentView: View {
                     .padding(.vertical, 4)
 
                 transcript
+                    .overlay(alignment: .top) {
+                        if let note = session.notice {
+                            Text(note)
+                                .font(.footnote)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(.thinMaterial, in: Capsule())
+                                .padding(.top, 6)
+                                .transition(.opacity)
+                                .task(id: note) {
+                                    try? await Task.sleep(for: .seconds(4))
+                                    if session.notice == note { session.notice = nil }
+                                }
+                        }
+                    }
 
                 typeBar
                 if session.mode == .chat {

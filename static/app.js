@@ -121,6 +121,31 @@ function buildUtterances(tokens) {
   return utts;
 }
 
+// Words that come up in a scene. Passed to Soniox as context terms so it
+// favours them ("garlic" over "got it").
+const GROCERY_TERMS = ["garlic", "ginger", "green onion", "scallion", "onion", "shallot", "cilantro", "bok choy", "Shanghai bok choy", "napa cabbage", "cabbage", "gai lan", "choy sum", "spinach", "lettuce", "celery", "broccoli", "cauliflower", "eggplant", "zucchini", "cucumber", "bell pepper", "chili pepper", "jalapeño", "tomato", "potato", "sweet potato", "yam", "taro", "carrot", "daikon", "radish", "lotus root", "bean sprouts", "snow peas", "green beans", "corn", "mushroom", "shiitake", "enoki", "king oyster mushroom", "tofu", "bean curd", "pumpkin", "squash", "bitter melon", "winter melon", "okra", "asparagus", "kale", "basil", "lemongrass", "mango", "papaya", "durian", "lychee", "longan", "dragon fruit", "persimmon", "pomelo", "mandarin orange", "grapefruit", "kiwi", "avocado", "banana", "pineapple", "watermelon", "cantaloupe", "honeydew", "blueberries", "strawberries", "grapes", "pear", "Asian pear", "apple", "peach", "plum", "cherries", "rice", "jasmine rice", "rice noodles", "vermicelli", "udon", "ramen", "dumplings", "soy sauce", "oyster sauce", "sesame oil", "vinegar", "flour", "sugar", "salt", "eggs", "milk", "yogurt", "butter", "cheese", "bread", "pork belly", "ground pork", "spare ribs", "chicken thighs", "chicken breast", "chicken wings", "beef", "brisket", "lamb", "shrimp", "prawns", "salmon", "tilapia", "squid", "scallops", "crab", "lobster", "produce", "aisle", "shelf", "bin", "pallet", "cart", "basket", "scale", "price tag", "barcode", "receipt", "refund", "exchange", "loyalty card", "PC Optimum", "debit", "cashier", "checkout", "self-checkout", "bag", "expiry date", "best before", "markdown", "on sale", "restock", "inventory", "cooler", "freezer", "backroom", "shift", "break", "supervisor", "manager", "coworker", "customer"];
+const SCENE_TERMS = { work: GROCERY_TERMS, shop: GROCERY_TERMS };
+
+// User terms first, then the scene's, without duplicates.
+function mergeTerms(userTerms, extra, max = 400) {
+  const out = [];
+  const seen = new Set();
+  for (const t of [...userTerms, ...(extra || [])]) {
+    const k = t.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+// Words spelled out letter by letter ("G-A-R-L-I-C") → ["garlic"].
+const SPELLED_RE = /(?<![A-Za-z])[A-Za-z](?:[-.][A-Za-z]){2,}(?![A-Za-z])/g;
+function spelledWords(text) {
+  return [...new Set((String(text || '').match(SPELLED_RE) || []).map((m) => m.replace(/[-.]/g, '').toLowerCase()))];
+}
+
 // Parse the user's word list: one per line; "English = 中文" also fixes the translation.
 const MAX_TERMS = 150;
 function parseTerms(text) {
@@ -215,7 +240,7 @@ function renderParts(parts, { unsure = false, cjk = false } = {}) {
 
 if (typeof module !== 'undefined') {
   module.exports = { buildUtterances, plainText, renderParts, markNumbers, escapeHtml, parseTerms, tidyCjk,
-    countSentences, langPair, canPair };
+    countSentences, langPair, canPair, mergeTerms, spelledWords, SCENE_TERMS };
 }
 
 /* ------------------------------------------------------------------ app */
@@ -801,7 +826,8 @@ if (typeof document !== 'undefined') {
           if (state.mine === 'yue' || state.theirs === 'yue') {
             ctx.general.push({ key: 'chinese_variety', value: 'The Chinese speech is Cantonese (Hong Kong)' });
           }
-          if (terms.length) ctx.terms = terms;
+          const allTerms = mergeTerms(terms, SCENE_TERMS[scene]);
+          if (allTerms.length) ctx.terms = allTerms;
           if (translationTerms.length) ctx.translation_terms = translationTerms;
           return ctx;
         })(),
@@ -843,6 +869,7 @@ if (typeof document !== 'undefined') {
       scheduleRender();
       if (sawEnd) {
         polishFinished();
+        learnSpelled();
         maybeSuggest();
         maybeAutoSpeak();
       }
@@ -878,6 +905,25 @@ if (typeof document !== 'undefined') {
   }
 
   // After each finished sentence, ask our server for a fluent translation.
+  // A spelled-out word means recognition missed it: add it to the word list
+  // so Soniox favours it from the next start.
+  function learnSpelled() {
+    const known = new Set(parseTerms(state.termsText).terms.map((t) => t.toLowerCase()));
+    const added = [];
+    for (const u of currentUtts().slice(-3)) {
+      if (!u.ended || u.typed) continue;
+      for (const w of spelledWords(utKey(u))) {
+        if (w.length < 3 || known.has(w)) continue;
+        known.add(w);
+        added.push(w);
+      }
+    }
+    if (!added.length) return;
+    state.termsText = (state.termsText.trim() ? state.termsText.trim() + '\n' : '') + added.join('\n');
+    store.set('et-terms', state.termsText);
+    toast(`已把 ${added.join('、')} 加入词表，下次点「开始」时生效`, 4000);
+  }
+
   function polishFinished() {
     if (!state.polishOn) return;
     const spoken = currentUtts().filter((u) => utKey(u));
