@@ -146,6 +146,32 @@ function spelledWords(text) {
   return [...new Set((String(text || '').match(SPELLED_RE) || []).map((m) => m.replace(/[-.]/g, '').toLowerCase()))];
 }
 
+// Minutes Markdown → HTML: headings, bullets, checkboxes, bold.
+function minutesHtml(text) {
+  let html = '', inList = false;
+  const close = () => { if (inList) { html += '</ul>'; inList = false; } };
+  for (const raw of escapeHtml(String(text || '')).split('\n')) {
+    const line = raw.trim().replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    if (!line) { close(); continue; }
+    let m;
+    if ((m = line.match(/^(#{1,3})\s+(.*)$/))) { close(); const h = m[1].length + 1; html += `<h${h}>${m[2]}</h${h}>`; continue; }
+    if ((m = line.match(/^[-*]\s+\[( |x)\]\s+(.*)$/i))) {
+      if (!inList) { html += '<ul>'; inList = true; }
+      html += `<li class="todo">${m[1] === ' ' ? '☐' : '☑'} ${m[2]}</li>`;
+      continue;
+    }
+    if ((m = line.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/))) {
+      if (!inList) { html += '<ul>'; inList = true; }
+      html += `<li>${m[1]}</li>`;
+      continue;
+    }
+    close();
+    html += `<p>${line}</p>`;
+  }
+  close();
+  return html;
+}
+
 // Parse the user's word list: one per line; "English = 中文" also fixes the translation.
 const MAX_TERMS = 150;
 function parseTerms(text) {
@@ -240,7 +266,7 @@ function renderParts(parts, { unsure = false, cjk = false } = {}) {
 
 if (typeof module !== 'undefined') {
   module.exports = { buildUtterances, plainText, renderParts, markNumbers, escapeHtml, parseTerms, tidyCjk,
-    countSentences, langPair, canPair, mergeTerms, spelledWords, SCENE_TERMS };
+    countSentences, langPair, canPair, mergeTerms, spelledWords, SCENE_TERMS, minutesHtml };
 }
 
 /* ------------------------------------------------------------------ app */
@@ -257,6 +283,8 @@ if (typeof document !== 'undefined') {
     nonFinals: [],
     me: new Set(),          // speaker keys marked as the user
     names: new Map(),       // speaker key -> 对方 N
+    customNames: new Map(), // speaker key -> name the user gave
+    meetingId: null,        // this meeting's saved minutes record
     running: false,
     stopping: false,
     session: 0,
@@ -367,6 +395,7 @@ if (typeof document !== 'undefined') {
 
   function speakerName(key) {
     if (state.me.has(key)) return '我';
+    if (state.customNames.has(key)) return state.customNames.get(key);
     if (!state.names.has(key)) state.names.set(key, state.names.size + 1);
     const n = state.names.get(key);
     if (state.mode === 'lecture') return `发言人 ${n}`;
@@ -431,7 +460,7 @@ if (typeof document !== 'undefined') {
         const big = htmlIn(u, state.mine);
         const small = htmlIn(u, state.theirs);
         if (!big && !small) continue;
-        const who = speakers.size > 1 ? `<div class="who">${escapeHtml(speakerName(u.speaker))}</div>` : '';
+        const who = speakers.size > 1 ? `<div class="who" data-rename="${escapeHtml(u.speaker)}" title="点一下改名">${escapeHtml(speakerName(u.speaker))}</div>` : '';
         html += `<div class="para" data-i="${shownUtts.length}"><button class="more" aria-label="更多">⋯</button>${who}<div class="zh" dir="auto">${big}</div><div class="en" dir="auto">${small}</div></div>`;
         shownUtts.push(u);
       }
@@ -1018,6 +1047,7 @@ if (typeof document !== 'undefined') {
     $('toggle').textContent = '开始';
     $('toggle').classList.remove('stop');
     if (!$('status').classList.contains('err')) setStatus('已停止');
+    if (state.mode === 'lecture' && store.get('et-auto-minutes', '1') === '1' && meetingLines().length >= 3) makeMinutes();
   }
 
   function failStop(err) {
@@ -1039,6 +1069,8 @@ if (typeof document !== 'undefined') {
     state.nonFinals = [];
     state.me.clear();
     state.names.clear();
+    state.customNames.clear();
+    state.meetingId = null;
     state.lastSuggestedKey = '';
     state.polished.clear();
     state.polishing.clear();
@@ -1406,6 +1438,216 @@ if (typeof document !== 'undefined') {
   $('ask-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('ask-form').requestSubmit(); }
   });
+  /* ---------- meeting minutes ---------- */
+
+  const MAX_MEETINGS = 30;
+  const minutes = { id: null, tab: 'minutes', ctrl: null, list: false };
+
+  function loadMeetings() {
+    try { return JSON.parse(store.get('et-meetings', '[]')) || []; } catch { return []; }
+  }
+
+  function saveMeeting(r) {
+    let list = loadMeetings().filter((x) => x.id !== r.id);
+    list.unshift(r);
+    // Keep the newest; drop the oldest if the browser runs out of room.
+    list = list.slice(0, MAX_MEETINGS);
+    for (;;) {
+      try { localStorage.setItem('et-meetings', JSON.stringify(list)); return; } catch {
+        if (list.length <= 1) return;
+        list.pop();
+      }
+    }
+  }
+
+  function meetingTitle(r) {
+    const m = (r.minutes || '').match(/^#\s+(.+)$/m);
+    return m ? m[1].trim() : (r.topic || `会议 ${new Date(r.date).toLocaleString()}`);
+  }
+
+  // Everything said so far, for the minutes.
+  function meetingLines() {
+    const out = [];
+    for (const u of timeline(currentUtts())) {
+      if (u.typed) {
+        if (u.typed.trans) out.push({ speaker: '我（打字）', text: u.typed.orig, translation: u.typed.trans });
+        continue;
+      }
+      const text = utKey(u);
+      if (text) out.push({ speaker: speakerName(u.speaker), text, translation: translationOf(u) });
+    }
+    return out;
+  }
+
+  function makeMinutes() {
+    const lines = meetingLines();
+    if (!lines.length) { toast('还没有会议内容'); return; }
+    const old = state.meetingId && loadMeetings().find((x) => x.id === state.meetingId);
+    const r = old || { id: `m${Date.now()}`, date: new Date().toISOString() };
+    Object.assign(r, { topic: state.topic || '', mine: state.mine, lines, minutes: '' });
+    state.meetingId = r.id;
+    saveMeeting(r);
+    openMinutes(r.id);
+    generateMinutes(r.id);
+  }
+
+  function openMinutes(id) {
+    minutes.id = id;
+    minutes.list = false;
+    minutes.tab = 'minutes';
+    const dlg = $('minutes-dialog');
+    if (!dlg.open) { if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', ''); }
+    renderMinutes();
+  }
+
+  function renderMinutes(error) {
+    const body = $('minutes-body');
+    $('minutes-tabs').classList.toggle('hidden', minutes.list);
+    $('minutes-actions').classList.toggle('hidden', minutes.list);
+    $('minutes-all').textContent = minutes.list ? '返回' : '全部记录';
+    if (minutes.list) {
+      $('minutes-title').textContent = '会议记录';
+      const list = loadMeetings();
+      body.innerHTML = list.length ? list.map((r) => `<div class="meeting-item"><button class="open" data-open="${r.id}">`
+        + `${escapeHtml(meetingTitle(r))}<small>${escapeHtml(new Date(r.date).toLocaleString())} · ${r.lines.length} 段</small></button>`
+        + `<button class="del" data-del="${r.id}">删除</button></div>`).join('')
+        : '<p class="muted">还没有会议记录。在「会议演讲」里录音后，点「纪要」生成。</p>';
+      return;
+    }
+    const live = minutes.live && minutes.live.id === minutes.id ? minutes.live : null;
+    const r = live || loadMeetings().find((x) => x.id === minutes.id);
+    if (!r) { body.innerHTML = '<p class="muted">这条记录已删除</p>'; return; }
+    $('minutes-title').textContent = '会议纪要';
+    document.querySelectorAll('#minutes-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === minutes.tab));
+    $('minutes-tabs').lastElementChild.textContent = `原文记录（${r.lines.length} 段）`;
+    if (minutes.tab === 'transcript') {
+      body.innerHTML = r.lines.map((l) => `<div class="line"><div class="who">${escapeHtml(l.speaker)}</div>`
+        + `<div dir="auto">${escapeHtml(l.text)}</div>`
+        + (l.translation && l.translation !== l.text ? `<div class="t" dir="auto">${escapeHtml(l.translation)}</div>` : '')
+        + '</div>').join('');
+    } else {
+      const err = error ? `<p class="error">${escapeHtml(error)}</p>` : '';
+      body.innerHTML = err + (r.minutes ? minutesHtml(r.minutes)
+        : (minutes.ctrl ? '<p class="muted">ChatGPT 正在整理会议纪要…</p>' : ''));
+    }
+    const busy = !!minutes.ctrl;
+    $('minutes-regen').textContent = r.minutes ? '重新生成' : '生成纪要';
+    $('minutes-regen').disabled = busy;
+    $('minutes-copy').disabled = busy || !r.minutes;
+    $('minutes-download').disabled = busy;
+  }
+
+  async function generateMinutes(id) {
+    const r = loadMeetings().find((x) => x.id === id);
+    if (!r || minutes.ctrl) return;
+    r.minutes = '';
+    minutes.live = r;
+    const ctrl = new AbortController();
+    minutes.ctrl = ctrl;
+    renderMinutes();
+    let error = '';
+    try {
+      const res = await api('/api/minutes', {
+        method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mine: r.mine, topic: r.topic, date: new Date(r.date).toLocaleString(), lines: r.lines }),
+      });
+      if (!res.ok || !res.body) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.detail || `HTTP ${res.status}`);
+      }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '', last = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          if (!chunk.startsWith('data:')) continue;
+          const ev = JSON.parse(chunk.slice(5));
+          if (ev.type === 'delta') r.minutes += ev.text;
+          else if (ev.type === 'error') error = ev.message;
+        }
+        if (Date.now() - last > 250 && minutes.id === id && !minutes.list) { last = Date.now(); renderMinutes(); }
+      }
+      if (!r.minutes && !error) error = 'ChatGPT 没有返回内容，请再试一次。';
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      error = `出错了：${err.message}`;
+    } finally {
+      if (minutes.ctrl === ctrl) minutes.ctrl = null;
+      if (loadMeetings().some((x) => x.id === id)) saveMeeting(r);
+      minutes.live = null;
+      if (minutes.id === id && !minutes.list) renderMinutes(error);
+    }
+  }
+
+  function meetingMarkdown(r) {
+    const lines = r.lines.map((l) => `**${l.speaker}**: ${l.text}`
+      + (l.translation && l.translation !== l.text ? `\n> ${l.translation}` : ''));
+    return `${r.minutes || ''}\n\n---\n\n## 原文记录\n\n${lines.join('\n\n')}\n`;
+  }
+
+  $('minutes-btn').addEventListener('click', makeMinutes);
+  $('meetings-btn').addEventListener('click', () => {
+    minutes.list = true;
+    const dlg = $('minutes-dialog');
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    renderMinutes();
+  });
+  $('minutes-all').addEventListener('click', () => {
+    minutes.list = !minutes.list;
+    renderMinutes();
+  });
+  $('minutes-close').addEventListener('click', () => $('minutes-dialog').close());
+  $('minutes-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (!b) return;
+    minutes.tab = b.dataset.tab;
+    renderMinutes();
+  });
+  $('minutes-body').addEventListener('click', (e) => {
+    const open = e.target.closest('[data-open]');
+    if (open) { openMinutes(open.dataset.open); return; }
+    const del = e.target.closest('[data-del]');
+    if (del && confirm('删除这条会议记录？')) {
+      try { localStorage.setItem('et-meetings', JSON.stringify(loadMeetings().filter((x) => x.id !== del.dataset.del))); } catch {}
+      if (state.meetingId === del.dataset.del) state.meetingId = null;
+      renderMinutes();
+    }
+  });
+  $('minutes-regen').addEventListener('click', () => generateMinutes(minutes.id));
+  $('minutes-copy').addEventListener('click', () => {
+    const r = loadMeetings().find((x) => x.id === minutes.id);
+    if (r && r.minutes) copyText(r.minutes);
+  });
+  $('minutes-download').addEventListener('click', () => {
+    const r = loadMeetings().find((x) => x.id === minutes.id);
+    if (!r) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([meetingMarkdown(r)], { type: 'text/markdown;charset=utf-8' }));
+    const d = new Date(r.date);
+    const pad = (n) => String(n).padStart(2, '0');
+    a.download = `会议纪要-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.md`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  });
+
+  // Click a speaker label in a meeting to give it a name.
+  $('transcript').addEventListener('click', (e) => {
+    const who = e.target.closest('[data-rename]');
+    if (!who) return;
+    const key = who.dataset.rename;
+    const name = prompt('给发言人改名（会议纪要里会用这个名字）', state.customNames.get(key) || '');
+    if (name === null) return;
+    if (name.trim()) state.customNames.set(key, name.trim().slice(0, 30)); else state.customNames.delete(key);
+    render();
+  });
+
   $('ask-close').addEventListener('click', () => {
     if (ask.ctrl) ask.ctrl.abort();
     ask.ctrl = null;

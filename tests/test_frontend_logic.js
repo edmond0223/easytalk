@@ -1,6 +1,6 @@
 // Run: node tests/test_frontend_logic.js
 const assert = require('assert');
-const { buildUtterances, plainText, renderParts, markNumbers, parseTerms, tidyCjk, mergeTerms, spelledWords, SCENE_TERMS } = require('../static/app.js');
+const { buildUtterances, plainText, renderParts, markNumbers, parseTerms, tidyCjk, mergeTerms, spelledWords, SCENE_TERMS, minutesHtml } = require('../static/app.js');
 
 const T = (text, extra = {}) => ({ text, is_final: true, ...extra });
 const O = (text, speaker, extra = {}) => T(text, { speaker, translation_status: 'original', ...extra });
@@ -141,4 +141,12 @@ console.log('frontend logic: all tests passed');
   const merged = mergeTerms(['Garlic', 'OHIP'], ['garlic', 'ginger']);
   assert.deepStrictEqual(merged, ['Garlic', 'OHIP', 'ginger']);
   console.log('scene terms: all tests passed');
+}
+
+// 13. Meeting minutes Markdown.
+{
+  const html = minutesHtml('# 排班会议\n日期：11/15\n\n## 待办事项\n- [ ] 排晚班 — **发言人 1** — 周五前\n- 其他 <b>\n### 小节');
+  assert.ok(html.startsWith('<h2>排班会议</h2><p>日期：11/15</p><h3>待办事项</h3><ul><li class="todo">☐ 排晚班 — <b>发言人 1</b> — 周五前</li>'));
+  assert.ok(html.includes('<li>其他 &lt;b&gt;</li></ul><h4>小节</h4>'));
+  console.log('minutes: all tests passed');
 }

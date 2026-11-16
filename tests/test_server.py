@@ -375,6 +375,34 @@ def test_ask(client, monkeypatch):
     assert client.post("/api/ask", json={"original": "  "}).status_code == 400
 
 
+
+def test_minutes(client, monkeypatch):
+    seen = {}
+
+    def fake_stream(*, model, instructions, user_text, **kw):
+        seen.update(instructions=instructions, user_text=user_text)
+        yield "# 排班会议\n"
+        yield "## 摘要\n下周加开晚班。"
+
+    monkeypatch.setattr(appmod.cp, "stream_text", fake_stream)
+    monkeypatch.setattr(appmod, "_suggest_model", lambda: "gpt-test")
+    body = {"mine": "zh", "topic": "Schedule", "date": "2026-11-15 10:00",
+            "lines": [{"speaker": "发言人 1", "text": "We need an evening shift next week.",
+                       "translation": "下周我们需要加一个晚班。"},
+                      {"speaker": "发言人 2", "text": "I can do Tuesday."}, {"speaker": "x", "text": "  "}]}
+    assert client.post("/api/minutes", json=body).status_code == 401
+    login(client)
+    events = sse_events(client.post("/api/minutes", json=body).text)
+    assert "".join(e["text"] for e in events if e["type"] == "delta") == "# 排班会议\n## 摘要\n下周加开晚班。"
+    assert events[-1]["type"] == "done"
+    assert "minutes in Simplified Chinese" in seen["instructions"]
+    for part in ["Meeting topic (given by the user): Schedule", "Date: 2026-11-15 10:00",
+                 "[发言人 1] We need an evening shift next week.", "(下周我们需要加一个晚班。)", "[发言人 2] I can do Tuesday."]:
+        assert part in seen["user_text"], part
+    assert "[x]" not in seen["user_text"]
+    assert client.post("/api/minutes", json={"lines": []}).status_code == 400
+
+
 def test_translate_typed(client, monkeypatch):
     seen = {}
     replies = iter(["en\nI have another task right now.", "zh\n我明白了。", "nonsense", "en\nPara one.\n\n\nPara two\nline two."])

@@ -173,6 +173,62 @@ def build_ask_text(setting: str, context: list[str], original: str, translation:
     return "\n\n".join(parts)
 
 
+# ------------------------------------------------------------------ meeting minutes
+
+MINUTES_MAX_CHARS = 150_000
+
+
+def minutes_instructions(mine: str) -> str:
+    name = LANGS.get(mine, LANGS["zh"])
+    return (
+        "You are a meeting secretary. You get the transcript of a meeting made by live speech recognition: "
+        "each line has a speaker label, what was said, and often a translation.\n"
+        f"Write the meeting minutes in {name}.\n"
+        "Rules:\n"
+        "- Use only what is in the transcript. Never invent attendees, numbers, dates, owners or decisions; "
+        "if something is unclear, say it is unclear.\n"
+        "- Speech recognition makes small errors: infer the most likely meaning, and keep names, numbers, "
+        "dates and amounts exact.\n"
+        "- Refer to people by the speaker labels in the transcript.\n"
+        "- After an important term in another language, keep the original in brackets, e.g. 交货期（lead time）.\n"
+        f"- Use this Markdown structure, with every heading written in {name}:\n"
+        "  # <a short title that says what the meeting was about>\n"
+        "  a line with the date and the speakers\n"
+        "  ## Summary: 2-3 sentences\n"
+        "  ## Key points: grouped by topic, each topic a ### heading with bullets that note who said what\n"
+        "  ## Decisions: bullets, or one line saying none were recorded\n"
+        "  ## Action items: \"- [ ] task — owner — deadline\" (write that the owner or deadline was not stated "
+        "when it was not), or one line saying none were recorded\n"
+        "  ## Open questions: bullets; leave this section out when there are none\n"
+        "- Be concise and concrete. Output only the minutes, nothing before or after them.")
+
+
+def build_minutes_text(topic: str, date: str, lines: list[dict[str, Any]]) -> str:
+    """The transcript for the minutes prompt; a very long meeting keeps its end."""
+    out = []
+    for line in lines:
+        if not isinstance(line, dict):
+            continue
+        text = " ".join(str(line.get("text") or "").split())
+        if not text:
+            continue
+        who = " ".join(str(line.get("speaker") or "?").split())[:40]
+        row = f"[{who}] {text}"
+        trans = " ".join(str(line.get("translation") or "").split())
+        if trans and trans != text:
+            row += f"\n    ({trans})"
+        out.append(row)
+    transcript = "\n".join(out)
+    if len(transcript) > MINUTES_MAX_CHARS:
+        transcript = "[… the start of the meeting is cut …]\n" + transcript[-MINUTES_MAX_CHARS:]
+    head = []
+    if topic.strip():
+        head.append(f"Meeting topic (given by the user): {' '.join(topic.split())[:300]}")
+    if date.strip():
+        head.append(f"Date: {' '.join(date.split())[:80]}")
+    return "\n".join(head + ["", "Transcript:", transcript])
+
+
 # ------------------------------------------------------------------ typed text
 
 def typed_instructions(mine: str, theirs: str) -> str:

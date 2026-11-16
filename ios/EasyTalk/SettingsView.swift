@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.chatgptModel) private var chatgptModel = ""
     @AppStorage(Prefs.suggestEnabled) private var suggestOn = true
     @AppStorage(Prefs.polishEnabled) private var polishOn = true
+    @AppStorage(Prefs.autoMinutes) private var autoMinutes = true
     @AppStorage(LangPrefs.mineKey) private var myLang = Lang.zh.rawValue
     @AppStorage(LangPrefs.theirsKey) private var theirLang = Lang.en.rawValue
     @State private var enabledCodes = LangPrefs.enabledCodes
@@ -95,8 +96,13 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("会议演讲主题（可选）") {
-                    TextField("例如：Q3 sales review、糖尿病讲座", text: $topic)
+                Section {
+                    TextField("主题（可选），例如：Q3 sales review", text: $topic)
+                    Toggle("停止后自动生成会议纪要", isOn: $autoMinutes)
+                } header: {
+                    Text("会议演讲")
+                } footer: {
+                    Text("纪要由 ChatGPT 根据录音整理：要点、决定、待办。长按一段发言可以给发言人改名。")
                 }
 
                 Section {

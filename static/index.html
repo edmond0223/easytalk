@@ -76,7 +76,9 @@
     <button id="zh-only">仅看中文</button>
     <button id="font-down" aria-label="字小一点">A−</button>
     <button id="font-up" aria-label="字大一点">A+</button>
-    <button id="export">导出全文</button>
+    <button id="minutes-btn" class="on">纪要</button>
+    <button id="meetings-btn">记录</button>
+    <button id="export">导出</button>
   </div>
   <button id="jump" class="jump hidden">↓ 最新</button>
 
@@ -109,6 +111,22 @@
       <textarea id="ask-input" rows="1" placeholder="继续问…"></textarea>
       <button id="ask-send" class="primary" type="submit">发送</button>
     </form>
+  </dialog>
+
+  <dialog id="minutes-dialog" class="ask-dialog">
+    <div class="ask-head">
+      <b id="minutes-title">会议纪要</b>
+      <span><button id="minutes-all" class="ghost">全部记录</button><button id="minutes-close" class="ghost">完成</button></span>
+    </div>
+    <div id="minutes-tabs" class="minutes-tabs">
+      <button data-tab="minutes" class="on">纪要</button><button data-tab="transcript">原文记录</button>
+    </div>
+    <div id="minutes-body" class="ask-body minutes-body"></div>
+    <div id="minutes-actions" class="minutes-actions">
+      <button id="minutes-regen">重新生成</button>
+      <button id="minutes-copy">复制</button>
+      <button id="minutes-download">下载</button>
+    </div>
   </dialog>
 
   <dialog id="lang-dialog">

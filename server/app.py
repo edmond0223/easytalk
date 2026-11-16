@@ -27,7 +27,7 @@ from .keychain import PASSCODE_ACCOUNT, SONIOX_ACCOUNT, KeychainError, read_secr
 from .suggest import (BUILTIN_PHRASES, LANGS, SCENES, VOICE_CODES, ask_instructions, build_ask_text,
                       parse_typed, typed_instructions,
                       build_polish_text, build_user_text, instructions, lang_pair, parse_line,
-                      phrases_request, polish_instructions)
+                      phrases_request, polish_instructions, minutes_instructions, build_minutes_text)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -423,26 +423,8 @@ async def phrases(request: Request) -> JSONResponse:
 
 # ------------------------------------------------------------------ ask ChatGPT about a caption
 
-@app.post("/api/ask")
-async def ask(request: Request) -> StreamingResponse:
-    """Answer or explain one caption in the user's language (SSE stream of text deltas)."""
-    _require_auth(request)
-    try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(status_code=400, detail="bad json") from None
-    original = " ".join(str(body.get("original") or "").split())
-    if not original:
-        raise HTTPException(status_code=400, detail="没有要问的内容")
-    mine = str(body.get("mine") or "zh")
-    if mine not in LANGS:
-        mine = "zh"
-    context = body.get("context") if isinstance(body.get("context"), list) else []
-    history = body.get("history") if isinstance(body.get("history"), list) else []
-    user_text = build_ask_text(str(body.get("setting") or "Everyday conversation in Canada."), context,
-                               original, str(body.get("translation") or ""), history,
-                               str(body.get("follow_up") or ""))
-    prompt_instructions = ask_instructions(mine)
+def _stream_answer(prompt_instructions: str, user_text: str, what: str) -> StreamingResponse:
+    """Stream ChatGPT's answer as SSE: delta / done / error events."""
 
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
@@ -471,13 +453,53 @@ async def ask(request: Request) -> StreamingResponse:
                     yield _sse({"type": "done"})
                     return
                 else:
-                    yield _sse({"type": "error", "message": _friendly_error(value).replace("建议回复", "回答")})
+                    yield _sse({"type": "error", "message": _friendly_error(value).replace("建议回复", what)})
                     return
         finally:
             stop.set()
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/ask")
+async def ask(request: Request) -> StreamingResponse:
+    """Answer or explain one caption in the user's language (SSE stream of text deltas)."""
+    _require_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad json") from None
+    original = " ".join(str(body.get("original") or "").split())
+    if not original:
+        raise HTTPException(status_code=400, detail="没有要问的内容")
+    mine = str(body.get("mine") or "zh")
+    if mine not in LANGS:
+        mine = "zh"
+    context = body.get("context") if isinstance(body.get("context"), list) else []
+    history = body.get("history") if isinstance(body.get("history"), list) else []
+    user_text = build_ask_text(str(body.get("setting") or "Everyday conversation in Canada."), context,
+                               original, str(body.get("translation") or ""), history,
+                               str(body.get("follow_up") or ""))
+    return _stream_answer(ask_instructions(mine), user_text, "回答")
+
+
+@app.post("/api/minutes")
+async def minutes(request: Request) -> StreamingResponse:
+    """Meeting minutes from a transcript, in the user's language (SSE stream of text deltas)."""
+    _require_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad json") from None
+    lines = body.get("lines") if isinstance(body.get("lines"), list) else []
+    if not any(isinstance(x, dict) and str(x.get("text") or "").strip() for x in lines):
+        raise HTTPException(status_code=400, detail="还没有会议内容")
+    mine = str(body.get("mine") or "zh")
+    if mine not in LANGS:
+        mine = "zh"
+    user_text = build_minutes_text(str(body.get("topic") or ""), str(body.get("date") or ""), lines)
+    return _stream_answer(minutes_instructions(mine), user_text, "会议纪要")
 
 
 # ------------------------------------------------------------------ typed text

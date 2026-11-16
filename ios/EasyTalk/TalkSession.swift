@@ -120,6 +120,10 @@ enum Prefs {
     static let suggestEnabled = "suggestEnabled"
     static let polishEnabled = "polishEnabled"
     static let autoSpeak = "autoSpeak"
+    static let autoMinutes = "autoMinutes"
+
+    /// In meeting mode, write the minutes when listening stops.
+    static var autoMinutesOn: Bool { UserDefaults.standard.object(forKey: autoMinutes) as? Bool ?? true }
 
     /// When I speak my own language, read the translation aloud for the other person.
     static var autoSpeakOn: Bool { UserDefaults.standard.object(forKey: autoSpeak) as? Bool ?? true }
@@ -173,8 +177,17 @@ final class TalkSession {
 
     // MARK: speakers
 
+    /// Names the user gave to speakers ("发言人 2" → "Linda").
+    private(set) var customNames: [String: String] = [:]
+
+    func renameSpeaker(_ key: String, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        customNames[key] = n.isEmpty ? nil : String(n.prefix(30))
+    }
+
     func speakerName(_ key: String) -> String {
         if me.contains(key) { return "我" }
+        if let custom = customNames[key] { return custom }
         let n = speakerNumbers[key] ?? 1
         if mode == .lecture { return "发言人 \(n)" }
         return speakerNumbers.count <= 1 ? "对方" : "对方 \(n)"
@@ -214,6 +227,20 @@ final class TalkSession {
     }
 
     var distinctSpeakers: Int { Set(utterances.map(\.speaker)).count }
+
+    /// Everything said so far, for the meeting minutes.
+    func meetingLines() -> [MeetingLine] {
+        timeline.compactMap { item -> MeetingLine? in
+            switch item {
+            case .spoken(let u):
+                guard !u.enText.isEmpty else { return nil }
+                return MeetingLine(speaker: speakerName(u.speaker), text: u.enText, translation: translation(for: u))
+            case .typed(let t):
+                guard !t.translation.isEmpty else { return nil }
+                return MeetingLine(speaker: "我（打字）", text: t.original, translation: t.translation)
+            }
+        }
+    }
 
     // MARK: start / stop
 
@@ -289,6 +316,7 @@ final class TalkSession {
 
     func clear() {
         finals = []
+        customNames = [:]
         nonFinals = []
         me = []
         speakerNumbers = [:]

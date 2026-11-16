@@ -7,6 +7,11 @@ struct ContentView: View {
     @State private var confirmClear = false
     @State private var askItem: AskItem?
     @State private var typedText = ""
+    @State private var meetingID: UUID?          // this meeting's saved record
+    @State private var minutesFor: MinutesRef?
+    @State private var showMeetings = false
+    @State private var renaming: String?         // speaker key being renamed
+    @State private var newName = ""
     @FocusState private var typing: Bool
     @AppStorage(Prefs.fontSize) private var fontSize: Double = 24
     @AppStorage("zhOnly") private var mineOnly = false
@@ -66,6 +71,28 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: { session.reloadLanguages() }) { SettingsView() }
             .sheet(item: $askItem) { AskView(item: $0) }
+            .sheet(item: $minutesFor) { MinutesSheet(id: $0.id) }
+            .sheet(isPresented: $showMeetings) { MeetingListView() }
+            .onChange(of: session.running) { was, now in
+                // Meeting mode: write the minutes when listening stops.
+                if was, !now, session.mode == .lecture, Prefs.autoMinutesOn, ChatGPTStore.connected,
+                   session.meetingLines().count >= 3 {
+                    makeMinutes()
+                }
+            }
+            .alert("给发言人改名", isPresented: Binding(
+                get: { renaming != nil },
+                set: { if !$0 { renaming = nil } }
+            )) {
+                TextField("名字，例如 Linda", text: $newName)
+                Button("取消", role: .cancel) { renaming = nil }
+                Button("好") {
+                    if let key = renaming { session.renameSpeaker(key, to: newName) }
+                    renaming = nil
+                }
+            } message: {
+                Text("会议纪要里会用这个名字")
+            }
             .onAppear { session.reloadLanguages() }
             .onChange(of: suggestOn) { _, on in
                 if !on { session.clearSuggestions() }
@@ -79,7 +106,7 @@ struct ContentView: View {
                 Text(session.errorMessage ?? "")
             }
             .confirmationDialog("清空当前记录？", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("清空", role: .destructive) { session.clear() }
+                Button("清空", role: .destructive) { session.clear(); meetingID = nil }
             }
         }
     }
@@ -140,6 +167,12 @@ struct ContentView: View {
         }
         Divider()
         Button { askItem = session.askItem(for: u) } label: { Label("询问 ChatGPT", systemImage: "sparkles") }
+        if !session.me.contains(u.speaker) {
+            Button {
+                newName = session.customNames[u.speaker] ?? ""
+                renaming = u.speaker
+            } label: { Label("给「\(session.speakerName(u.speaker))」改名", systemImage: "person.text.rectangle") }
+        }
     }
 
     // MARK: typed text
@@ -236,11 +269,19 @@ struct ContentView: View {
         HStack(spacing: 10) {
             Toggle("仅看\(session.mine.title)", isOn: $mineOnly)
                 .toggleStyle(.button)
-            Button("A−") { fontSize = max(18, fontSize - 2) }
-            Button("A+") { fontSize = min(40, fontSize + 2) }
             Spacer()
-            ShareLink(item: exportText) { Label("导出", systemImage: "square.and.arrow.up") }
+            Button { makeMinutes() } label: { Label("纪要", systemImage: "list.bullet.clipboard") }
+                .buttonStyle(.borderedProminent)
                 .disabled(visible.isEmpty)
+            Menu {
+                Button { fontSize = min(40, fontSize + 2) } label: { Label("字大一点", systemImage: "textformat.size.larger") }
+                Button { fontSize = max(18, fontSize - 2) } label: { Label("字小一点", systemImage: "textformat.size.smaller") }
+                ShareLink(item: exportText) { Label("导出全文", systemImage: "square.and.arrow.up") }
+                    .disabled(visible.isEmpty)
+                Button { showMeetings = true } label: { Label("会议记录", systemImage: "clock.arrow.circlepath") }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3)
+            }
         }
         .buttonStyle(.bordered)
         .padding(.horizontal)
@@ -272,6 +313,21 @@ struct ContentView: View {
             .padding()
         }
         .background(.bar)
+    }
+
+    /// Save this meeting's transcript and have ChatGPT write the minutes.
+    private func makeMinutes() {
+        let lines = session.meetingLines()
+        guard !lines.isEmpty else { return }
+        let store = MeetingStore.shared
+        var r = meetingID.flatMap { store.record($0) } ?? MeetingRecord()
+        r.topic = (UserDefaults.standard.string(forKey: Prefs.topic) ?? "").trimmingCharacters(in: .whitespaces)
+        r.mine = session.mine.rawValue
+        r.lines = lines
+        store.save(r)
+        meetingID = r.id
+        store.generate(r.id)
+        minutesFor = MinutesRef(id: r.id)
     }
 
     private var exportText: String {
@@ -560,4 +616,9 @@ func isRightToLeft(_ text: String) -> Bool {
         }
     }
     return rtl > ltr
+}
+
+/// Which meeting's minutes the sheet shows.
+struct MinutesRef: Identifiable {
+    let id: UUID
 }
