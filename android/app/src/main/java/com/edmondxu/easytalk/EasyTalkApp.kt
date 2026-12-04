@@ -10,5 +10,6 @@ class EasyTalkApp : Application() {
         Speaker.init(this)
         MeetingStore.init(this)
         Session.init(this)
+        PlanStore.init(this)
     }
 }

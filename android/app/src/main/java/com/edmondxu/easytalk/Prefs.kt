@@ -79,6 +79,21 @@ object Prefs {
         get() = bool("mineOnly", false)
         set(v) = putBool("mineOnly", v)
 
+    /** Which module tab was open last. */
+    var tab: String
+        get() = str("tab", "talk")
+        set(v) = put("tab", v)
+
+    var planBase: String
+        get() = str("planBase")
+        set(v) = put("planBase", v.trim())
+    var planToken: String
+        get() = str("planToken")
+        set(v) = put("planToken", v)
+    var planLearner: Int
+        get() = sp.getInt("planLearner", 0)
+        set(v) = sp.edit().putInt("planLearner", v).apply()
+
     var chatgptRecord: String
         get() = str("chatgptRecord")
         set(v) = put("chatgptRecord", v)
