@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -220,12 +221,45 @@ object PlanClient {
     suspend fun pair(code: String): String {
         val body = JSONObject().put("code", code).put("device_name", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         val json = send("pair", "POST", body, auth = false)
+        (json as? JSONObject)?.str("email")?.let { Prefs.planEmail = it }
         return (json as? JSONObject)?.str("token") ?: throw PlanException("连接失败：服务器没有返回设备凭证")
+    }
+
+    /** A Soniox key for one listening session (expires in 60 s); the real key stays on the Mac. */
+    suspend fun sonioxKey(): String {
+        val json = send("soniox-key", "POST", JSONObject()) as? JSONObject
+        return json?.str("api_key") ?: throw PlanException("没有拿到语音识别授权")
+    }
+
+    /** Typed-text translation through the Mac with Youdao (fallback when ChatGPT and offline packs fail). */
+    suspend fun translate(text: String, from: Lang, to: Lang): String {
+        val body = JSONObject().put("text", text).put("source", from.code).put("target", to.code)
+        val json = send("translate", "POST", body) as? JSONObject
+        return json?.str("text") ?: throw PlanException("有道翻译没有返回结果")
+    }
+
+    /** Natural read-aloud (mp3), fetched through the Mac. */
+    suspend fun tts(text: String, lang: String): ByteArray = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("text", text).put("lang", lang).toString()
+            .toRequestBody("application/json".toMediaType())
+        val req = Request.Builder().url("$base/api/app/v1/tts")
+            .header("Authorization", "Bearer ${Prefs.planToken}").post(body).build()
+        Net.http.newCall(req).execute().use { r ->
+            val bytes = r.body?.bytes()
+            if (r.code == 401) throw PlanException("账号连接已失效，请重新连接。", unauthorized = true)
+            if (r.code !in 200..299 || bytes == null || bytes.isEmpty() ||
+                (r.header("Content-Type") ?: "").contains("html")) throw PlanException("朗读失败（${r.code}）")
+            bytes
+        }
     }
 
     suspend fun me(): JSONObject = send("me", "GET") as? JSONObject ?: JSONObject()
 
     suspend fun bundle(learner: Int): JSONObject = send("bundle?learner_id=$learner", "GET") as? JSONObject ?: JSONObject()
+
+    /** Any day of a plan, with what has been done on it (needs the network). */
+    suspend fun day(enrollment: Int, index: Int): JSONObject =
+        (send("enrollments/$enrollment/days/$index", "GET") as? JSONObject)?.optJSONObject("day") ?: JSONObject()
 
     suspend fun activity(r: PlanRoute, retake: Boolean = false): PlanActivity {
         val path = "enrollments/${r.enrollment}/days/${r.day}/activities/${android.net.Uri.encode(r.activity)}" +
@@ -292,6 +326,12 @@ object PlanStore {
         private set
     var error by mutableStateOf<String?>(null)
     val pending = mutableStateListOf<JSONObject>()
+    /** Days other than today, fetched when the learner taps them in the strip. */
+    val dayCache = mutableStateMapOf<String, PlanToday>()
+    val dayErrors = mutableStateMapOf<String, String>()
+    /** Bumped after every successful refresh so open cards fetch their selected day again. */
+    var generation by mutableIntStateOf(0)
+        private set
 
     fun init(context: Context) {
         dir = File(context.filesDir, "plan").also { it.mkdirs() }
@@ -329,6 +369,7 @@ object PlanStore {
 
     fun disconnect() {
         Prefs.planToken = ""
+        Prefs.planEmail = ""
         paired = false
         overview = null
         learners = emptyList()
@@ -361,6 +402,9 @@ object PlanStore {
             offline = false
             error = null
             withContext(Dispatchers.IO) { bundleFile(learnerId).writeText(fresh.toString()) }
+            dayCache.clear()
+            dayErrors.clear()
+            generation++
         } catch (e: PlanException) {
             if (e.unauthorized) {
                 disconnect()
@@ -426,6 +470,24 @@ object PlanStore {
 
     private fun savePending() {
         try { File(dir, "pending.json").writeText(JSONArray(pending.toList()).toString()) } catch (_: Exception) { }
+    }
+
+    /** A day of a plan: freshly fetched if we have it, otherwise what the offline bundle holds (today and tomorrow). */
+    fun day(enrollment: Int, index: Int): PlanToday? =
+        dayCache["$enrollment-$index"]
+            ?: overview?.plans?.firstOrNull { it.id == enrollment }?.days?.optJSONObject(index.toString())?.let { PlanToday.from(it) }
+
+    suspend fun loadDay(enrollment: Int, index: Int) {
+        val key = "$enrollment-$index"
+        try {
+            dayCache[key] = PlanToday.from(PlanClient.day(enrollment, index))
+            dayErrors.remove(key)
+        } catch (e: PlanException) {
+            if (e.unauthorized) disconnect()
+            else if (day(enrollment, index) == null) dayErrors[key] = "离线时只能打开今天和明天，联网后再看这一天"
+        } catch (e: Exception) {
+            if (day(enrollment, index) == null) dayErrors[key] = "离线时只能打开今天和明天，联网后再看这一天"
+        }
     }
 
     /** The cached copy of an activity (works offline). */

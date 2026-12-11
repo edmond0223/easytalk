@@ -79,7 +79,10 @@ fun SettingsScreen(onDone: () -> Unit, onSignIn: (String) -> Unit) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Section("Soniox")
+            Section("EasyTalk 账号")
+            AccountSection()
+
+            Section("自己的 Soniox Key（可选）")
             OutlinedTextField(
                 value = key,
                 onValueChange = { key = it; Prefs.sonioxKey = it },
@@ -89,8 +92,8 @@ fun SettingsScreen(onDone: () -> Unit, onSignIn: (String) -> Unit) {
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
-            Note(if (key.isBlank()) "还没有填写。到 console.soniox.com 创建 API Key 后粘贴到这里。"
-                 else "已填写（${key.trim().length} 个字符）。只保存在这台手机上。")
+            Note(if (key.isBlank()) "一般不用填：连接账号后，语音识别和朗读由账号提供。填了就改用你自己的 Key。"
+                 else "已填写（${key.trim().length} 个字符），优先使用这个 Key。只保存在这台手机上。")
 
             Section("语言")
             val langs = Langs.all.map { it.code to it.title }
@@ -155,9 +158,13 @@ fun SettingsScreen(onDone: () -> Unit, onSignIn: (String) -> Unit) {
                     if (connecting) CircularProgressIndicator(Modifier.padding(end = 8.dp).heightIn(max = 18.dp), strokeWidth = 2.dp)
                     Text("用 ChatGPT 账号登录")
                 }
+                Note("没连接 ChatGPT 时，打字翻译改用手机上的离线翻译（Google，第一次要下载语言包，之后没网也能用）。")
                 Note("用你自己的 ChatGPT 订阅额度：建议回答、精修翻译、打字翻译、会议纪要。登录时请允许 Use your ChatGPT plan。用邮箱或 Apple 登录（Google 登录在应用内网页里可能被拦）。")
             }
             chatgptMessage?.let { Note(it) }
+
+            Section("离线翻译包")
+            OfflinePacks(mine, theirs)
 
             Section("对话场景")
             Picker("场景", TalkScene.from(scene).title, TalkScene.entries.map { it.key to it.title }) {
@@ -236,4 +243,77 @@ fun Picker(label: String, current: String, options: List<Pair<String, String>>, 
             }
         }
     }
+}
+
+/** Account = the Plan connection: it unlocks speech (no key on the phone) and 学习计划. */
+@Composable
+private fun AccountSection() {
+    val store = PlanStore
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var code by remember { mutableStateOf("") }
+    if (store.paired) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Text("已连接", Modifier.weight(1f))
+            Text(Prefs.planEmail.ifEmpty { "Plan 账号" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Note("语音识别、朗读和学习计划都通过这个账号使用，这台手机上不保存 Soniox Key。")
+        TextButton(onClick = { store.disconnect() }) { Text("断开账号", color = MaterialTheme.colorScheme.error) }
+    } else {
+        Note("在 plan.edmondxu.com 用邮箱验证码登录，点「在 EasyTalk App 里使用」→「生成连接码」（会自动复制），回到这里点「粘贴」。")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = code, onValueChange = { code = it.uppercase() }, singleLine = true,
+                modifier = Modifier.weight(1f), label = { Text("连接码") }, placeholder = { Text("ABCD-2345") },
+            )
+            Spacer(Modifier.padding(4.dp))
+            Button(onClick = {
+                val found = clipboard.getText()?.text?.let { findPairCode(it) }
+                if (found == null) store.error = "剪贴板里没有连接码。先在网页上点「生成连接码」。"
+                else { code = found; scope.launch { store.pair(found) } }
+            }, enabled = !store.loading) { Text("粘贴") }
+        }
+        Button(
+            onClick = { scope.launch { store.pair(code) } },
+            enabled = code.count { it.isLetterOrDigit() } == 8 && !store.loading,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (store.loading) "连接中…" else "连接") }
+        store.error?.let { Note(it, error = true) }
+    }
+}
+
+/** Typed translation without ChatGPT: download the language packs ahead of time. */
+@Composable
+private fun OfflinePacks(mineCode: String, theirsCode: String) {
+    val a = Langs.get(mineCode) ?: return
+    val b = Langs.get(theirsCode) ?: return
+    val scope = rememberCoroutineScope()
+    var ready by remember(mineCode, theirsCode) { mutableStateOf<Boolean?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(mineCode, theirsCode) { ready = OfflineTranslator.ready(a, b) }
+    Note("没连 ChatGPT（或 ChatGPT 用不了）时，打字翻译先用手机上的离线翻译（Google，免费），再不行用有道翻译（通过账号）。")
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${a.title} ⇄ ${b.title}", Modifier.weight(1f))
+        when (ready) {
+            true -> Text("已下载 ✓", color = MaterialTheme.colorScheme.primary)
+            else -> Button(onClick = {
+                busy = true
+                message = null
+                scope.launch {
+                    message = try {
+                        OfflineTranslator.download(a, b)
+                        ready = true
+                        "下载好了，以后没网也能用。"
+                    } catch (e: Exception) {
+                        "下载失败：${e.message ?: "连不上 Google"}。在中国大陆请先在国外或用 VPN 下载。"
+                    } finally {
+                        busy = false
+                    }
+                }
+            }, enabled = !busy && ready == false) { Text(if (busy) "下载中…" else "下载（各约 30MB）") }
+        }
+    }
+    message?.let { Note(it) }
+    Note("去中国大陆前先在这里下载好：大陆一般连不上 Google，下载好的包可以离线使用。")
 }

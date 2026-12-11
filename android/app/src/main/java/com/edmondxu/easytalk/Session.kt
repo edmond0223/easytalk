@@ -36,6 +36,10 @@ data class TypedEntry(
     val target: Lang,
     val pending: Boolean = true,
     val error: String? = null,
+    /** Who translated it: "ChatGPT" or "离线翻译". */
+    val engine: String = "",
+    /** Progress note while pending (e.g. downloading the offline language pack). */
+    val note: String? = null,
 )
 
 sealed class TimelineItem {
@@ -194,9 +198,9 @@ object Session {
 
     fun start() {
         if (running) return
-        val key = Prefs.sonioxKey
-        if (key.isEmpty()) {
-            errorMessage = "请先点右上角的设置，填写 Soniox API Key"
+        val own = Prefs.sonioxKey
+        if (own.isEmpty() && !PlanStore.paired) {
+            errorMessage = "请先连接 EasyTalk 账号：在 plan.edmondxu.com 登录后生成连接码，到右上角设置里点「粘贴」。"
             return
         }
         errorMessage = null
@@ -207,6 +211,28 @@ object Session {
         status = "连接中…"
         sessionNo += 1
         val sn = sessionNo
+        scope.launch {
+            // Your own key if you set one; otherwise a 60-second key through your account.
+            val key = if (own.isNotEmpty()) own else try {
+                PlanClient.sonioxKey()
+            } catch (e: Exception) {
+                if (sn == sessionNo) {
+                    if (e is PlanException && e.unauthorized) PlanStore.disconnect()
+                    errorMessage = "语音识别没有授权：${e.message}"
+                    finishStop()
+                }
+                return@launch
+            }
+            if (sn != sessionNo || !running) return@launch
+            if (stopping) {
+                finishStop()
+                return@launch
+            }
+            begin(key, sn)
+        }
+    }
+
+    private fun begin(key: String, sn: Int) {
         ListenService.start(app)
 
         val c = SonioxClient(
@@ -214,7 +240,7 @@ object Session {
             onClose = { err -> scope.launch { closed(err, sn) } },
         )
         client = c
-        c.connect(key, makeConfig())
+        c.connect(key, makeConfig())   // key goes in the Authorization header only (Soniox, from Jan 15 2027)
 
         val a = AudioCapture { data, n, peak ->
             c.sendAudio(data, n)
@@ -237,6 +263,10 @@ object Session {
         if (!running || stopping) return
         stopping = true
         status = "正在收尾…"
+        if (client == null) {   // still fetching the key
+            finishStop()
+            return
+        }
         audio?.stop()
         audio = null
         client?.end()
@@ -527,34 +557,70 @@ object Session {
     fun sendTyped(raw: String) {
         val text = raw.trim().take(4000)
         if (text.isEmpty()) return
-        val entry = TypedEntry(after = utterances.size, original = text, target = theirs)
+        val chatgpt = ChatGPTStore.connected
+        val entry = TypedEntry(after = utterances.size, original = text, target = theirs,
+            note = if (chatgpt) "ChatGPT 翻译中…" else "离线翻译中…")
         typed.add(entry)
-        if (!ChatGPTStore.connected) {
-            update(entry.id) { it.copy(pending = false, error = "还没有连接 ChatGPT，请在设置里连接") }
-            return
-        }
         val glossary = parseTerms(Prefs.terms).translations
         val context = utterances.map { it.enText }.filter { it.isNotEmpty() }.takeLast(4)
         val prompt = buildPolishPrompt(settingDescription, glossary, context, text)
         val instructions = typedInstructions(mine, theirs)
         val m = mine
         val t = theirs
+
+        fun done(target: Lang, translation: String, engine: String) {
+            val shown = if (target.noSpaces) tidyChinese(translation) else translation
+            update(entry.id) { it.copy(pending = false, target = target, translation = shown, engine = engine, note = null) }
+            if (target == t && Prefs.autoSpeak) Speaker.speak(shown, t)
+        }
+
         scope.launch {
-            var out = ""
+            // 1. ChatGPT when connected: best quality, knows the conversation and the word list.
             var failure: String? = null
-            try {
-                out = ChatGPTClient.complete(Prefs.model, instructions, prompt)
-            } catch (e: Exception) {
-                failure = friendlyChatGPTError(e, "翻译")
+            if (chatgpt) {
+                try {
+                    val parsed = parseTyped(ChatGPTClient.complete(Prefs.model, instructions, prompt), m, t)
+                    if (parsed != null) {
+                        done(parsed.first, parsed.second, "ChatGPT")
+                        return@launch
+                    }
+                    failure = "ChatGPT 返回的格式不对"
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failure = friendlyChatGPTError(e, "ChatGPT 翻译")
+                }
+                update(entry.id) { it.copy(note = "ChatGPT 不可用，改用离线翻译…") }
             }
-            val parsed = parseTyped(out, m, t)
-            if (parsed != null) {
-                val (target, translation) = parsed
-                val shown = if (target.noSpaces) tidyChinese(translation) else translation
-                update(entry.id) { it.copy(pending = false, target = target, translation = shown) }
-                if (target == t && Prefs.autoSpeak) Speaker.speak(shown, t)
-            } else {
-                update(entry.id) { it.copy(pending = false, error = failure ?: "翻译失败，请再试一次") }
+            // 2. Otherwise (or if ChatGPT failed): on-device translation (Google ML Kit).
+            val from = OfflineTranslator.detect(text, m, t)
+            val to = if (from == m) t else m
+            var offlineFailure: String? = null
+            try {
+                val out = OfflineTranslator.translate(text, from, to) {
+                    update(entry.id) { it.copy(note = "第一次用，正在下载${from.title}和${to.title}的离线翻译包（各约 30MB）…") }
+                }
+                done(to, out, "离线翻译")
+                return@launch
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                offlineFailure = "离线翻译：${e.message ?: "未知错误"}"
+            }
+            // 3. Last: Youdao through your account (works in mainland China; the key stays on the Mac).
+            if (PlanStore.paired) {
+                update(entry.id) { it.copy(note = "改用有道翻译…") }
+                try {
+                    done(to, PlanClient.translate(text, from, to), "有道翻译")
+                    return@launch
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    offlineFailure += "；有道翻译：${e.message ?: "未知错误"}"
+                }
+            }
+            update(entry.id) {
+                it.copy(pending = false, note = null, error = listOfNotNull(failure, offlineFailure).joinToString("；"))
             }
         }
     }

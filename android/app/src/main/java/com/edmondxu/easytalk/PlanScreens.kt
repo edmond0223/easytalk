@@ -214,6 +214,11 @@ private fun PlanCardView(plan: PlanSummary, today: String, primary: Boolean, onO
             "已完成 ${plan.doneDays}/${plan.totalDays} 天" + (plan.openMistakes?.takeIf { it > 0 }?.let { " · 待复习错题 $it" } ?: ""),
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // The day picked in the strip; null = the plan's current day.
+        var selected by remember(plan.id) { mutableStateOf<Int?>(null) }
+        val shownIndex = selected ?: plan.today.index
+        val isCurrent = shownIndex == plan.today.index
+        LaunchedEffect(plan.id, shownIndex, store.generation) { if (!isCurrent) store.loadDay(plan.id, shownIndex) }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             plan.strip.forEach { d ->
                 val bg = when (d.status) {
@@ -222,11 +227,17 @@ private fun PlanCardView(plan: PlanSummary, today: String, primary: Boolean, onO
                     "partial" -> Color(0xFFEA580C).copy(alpha = 0.15f)
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 }
+                val on = d.index == shownIndex
                 Column(
                     Modifier.widthIn(min = if (d.date == null) 32.dp else 46.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(bg)
-                        .border(if (d.current) 2.dp else 0.dp, if (d.current) Color(0xFF2563EB) else Color.Transparent, RoundedCornerShape(8.dp))
+                        .border(
+                            if (on) 2.dp else if (d.current) 1.dp else 0.dp,
+                            if (on) Color(0xFF2563EB) else if (d.current) Color(0xFF2563EB).copy(alpha = 0.45f) else Color.Transparent,
+                            RoundedCornerShape(8.dp),
+                        )
+                        .clickable { selected = if (d.index == plan.today.index) null else d.index }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -235,17 +246,26 @@ private fun PlanCardView(plan: PlanSummary, today: String, primary: Boolean, onO
                 }
             }
         }
-        val t = plan.today
+        val t: PlanToday? = if (isCurrent) plan.today else store.day(plan.id, shownIndex)
+        val date = t?.date ?: plan.strip.firstOrNull { it.index == shownIndex }?.date
         val heading = when {
-            plan.finished -> "全部 ${plan.totalDays} 天已完成"
-            t.date != null -> "第 ${t.index}/${plan.totalDays} 天 · ${PlanFormat.date(t.date)}" + if (t.date == today) " · 今天" else ""
-            else -> "第 ${t.index}/${plan.totalDays} 天"
+            plan.finished && isCurrent -> "全部 ${plan.totalDays} 天已完成"
+            date != null -> "第 $shownIndex/${plan.totalDays} 天 · ${PlanFormat.date(date)}" + if (date == today) " · 今天" else ""
+            else -> "第 $shownIndex/${plan.totalDays} 天"
         }
-        Text(heading, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(heading, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (!isCurrent) TextButton(onClick = { selected = null }) { Text("回到今天", color = PlanGreen, fontWeight = FontWeight.Bold) }
+        }
+        if (t == null) {
+            val err = store.dayErrors["${plan.id}-$shownIndex"]
+            if (err != null) Text(err, color = Color(0xFFEA580C), fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+            else Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else {
         if (t.title.isNotEmpty()) Text(t.title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         t.activities.forEach { a ->
             Row(
-                Modifier.fillMaxWidth().clickable { onOpen(PlanRoute(plan.id, t.index, a.id)) }.padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().clickable { onOpen(PlanRoute(plan.id, shownIndex, a.id)) }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -257,24 +277,25 @@ private fun PlanCardView(plan: PlanSummary, today: String, primary: Boolean, onO
                 Spacer(Modifier.width(10.dp))
                 Text(a.title + if (a.required) "" else "（选做）", Modifier.weight(1f), fontSize = 15.sp)
                 when {
-                    store.isPending(plan.id, t.index, a.id) -> Text("待同步", color = Color(0xFFEA580C), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    store.isPending(plan.id, shownIndex, a.id) -> Text("待同步", color = Color(0xFFEA580C), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     a.done -> Text(a.total?.let { "${a.score ?: 0}/$it" } ?: "✓", color = DoneGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     a.minutes != null -> Text("${a.minutes} 分钟", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             HorizontalDivider()
         }
-        val next = t.activities.firstOrNull { !it.done && it.required && !store.isPending(plan.id, t.index, it.id) }
-            ?: t.activities.firstOrNull { !it.done && !store.isPending(plan.id, t.index, it.id) }
+        val next = t.activities.firstOrNull { !it.done && it.required && !store.isPending(plan.id, shownIndex, it.id) }
+            ?: t.activities.firstOrNull { !it.done && !store.isPending(plan.id, shownIndex, it.id) }
         if (next != null) {
             Button(
-                onClick = { onOpen(PlanRoute(plan.id, t.index, next.id)) },
+                onClick = { onOpen(PlanRoute(plan.id, shownIndex, next.id)) },
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PlanGreen),
-            ) { Text("开始：${next.title}", fontWeight = FontWeight.Bold) }
+            ) { Text("${if (isCurrent) "开始" else "去做"}：${next.title}", fontWeight = FontWeight.Bold) }
         } else {
             Text("这一天完成了 ✓", Modifier.fillMaxWidth().padding(8.dp), color = DoneGreen, fontWeight = FontWeight.Bold,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
         }
     }
 }

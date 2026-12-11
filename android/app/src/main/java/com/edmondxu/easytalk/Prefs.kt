@@ -87,6 +87,9 @@ object Prefs {
     var planBase: String
         get() = str("planBase")
         set(v) = put("planBase", v.trim())
+    var planEmail: String
+        get() = str("planEmail")
+        set(v) = put("planEmail", v)
     var planToken: String
         get() = str("planToken")
         set(v) = put("planToken", v)

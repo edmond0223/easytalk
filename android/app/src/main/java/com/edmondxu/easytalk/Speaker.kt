@@ -119,7 +119,14 @@ object Speaker {
         val key = "${lang.code}|$text"
         cache[key]?.takeIf { it.exists() }?.let { return@withContext it }
         val apiKey = Prefs.sonioxKey
-        if (apiKey.isEmpty()) throw IllegalStateException("no key")
+        if (apiKey.isEmpty()) {
+            if (!PlanStore.paired) throw IllegalStateException("no key")
+            val bytes = PlanClient.tts(text.take(300), lang.sonioxCode)
+            val file = File(appContext.cacheDir, "tts-${key.hashCode()}.mp3")
+            file.writeBytes(bytes)
+            cache[key] = file
+            return@withContext file
+        }
         val body = JSONObject()
             .put("model", "tts-rt-v2")
             .put("language", lang.sonioxCode)

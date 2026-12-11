@@ -361,7 +361,10 @@ private fun TypedBubble(t: TypedEntry, onAsk: (AskItem) -> Unit) {
                 .padding(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (toThem || t.pending) "⌨️ 我" else "⌨️ 查意思", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    (if (toThem || t.pending) "⌨️ 我" else "⌨️ 查意思") + if (t.engine.isNotEmpty() && t.engine != "ChatGPT") " · ${t.engine}" else "",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                )
                 Spacer(Modifier.weight(1f, fill = false))
                 if (!t.pending && t.error == null && t.translation.isNotEmpty()) {
                     Text("🔊", Modifier.clickable { Speaker.speak(t.translation, t.target) }.padding(start = 8.dp), fontSize = 16.sp)
@@ -371,7 +374,7 @@ private fun TypedBubble(t: TypedEntry, onAsk: (AskItem) -> Unit) {
                 t.pending -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(6.dp))
-                    Text("ChatGPT 翻译中…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t.note ?: "翻译中…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 t.error != null -> Text(t.error, color = MaterialTheme.colorScheme.error)
                 else -> Text(t.translation, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, lineHeight = 27.sp)
