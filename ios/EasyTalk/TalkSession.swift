@@ -119,6 +119,7 @@ enum Prefs {
     static let chatgptModel = "chatgptModel", chatgptModels = "chatgptModels"
     static let suggestEnabled = "suggestEnabled"
     static let polishEnabled = "polishEnabled"
+    static let correctEnabled = "correctEnabled"
     static let autoSpeak = "autoSpeak"
     static let autoMinutes = "autoMinutes"
 
@@ -130,6 +131,9 @@ enum Prefs {
 
     /// ChatGPT re-translates each finished sentence unless switched off.
     static var polishOn: Bool { UserDefaults.standard.object(forKey: polishEnabled) as? Bool ?? true }
+
+    /// ChatGPT shows the correct version of each English sentence unless switched off.
+    static var correctOn: Bool { UserDefaults.standard.object(forKey: correctEnabled) as? Bool ?? true }
 
     /// Reply suggestions are on unless the user switched them off.
     static var suggestionsOn: Bool { UserDefaults.standard.object(forKey: suggestEnabled) as? Bool ?? true }
@@ -161,6 +165,9 @@ final class TalkSession {
     private(set) var polished: [String: String] = [:]
     @ObservationIgnored private var polishedLang: [String: Lang] = [:]
     @ObservationIgnored private var polishing: Set<String> = []
+    /// ChatGPT's corrected English, keyed by the English sentence ("" = it was already fine).
+    private(set) var corrected: [String: String] = [:]
+    @ObservationIgnored private var correcting: Set<String> = []
     @ObservationIgnored private var spokenKeys: Set<String> = []
     /// Language pair, fixed for the length of a listening session.
     private(set) var mine: Lang = LangPrefs.mine
@@ -327,6 +334,8 @@ final class TalkSession {
         polished = [:]
         polishedLang = [:]
         polishing = []
+        corrected = [:]
+        correcting = []
         spokenKeys = []
         typed = []
         rebuild()
@@ -465,6 +474,7 @@ final class TalkSession {
         rebuild()
         if sawEnd {
             polishFinished()
+            correctFinished()
             learnSpelled()
             if mode == .chat {
                 maybeSuggest()
@@ -610,6 +620,46 @@ final class TalkSession {
                     // Keep Soniox's translation.
                 }
                 self?.polishing.remove(key)
+            }
+        }
+    }
+
+    // MARK: English correction
+
+    /// The correct, complete version of an English sentence, when ChatGPT changed something.
+    func correction(for u: Utterance) -> String? {
+        guard Prefs.correctOn, u.lang == Lang.en, let fix = corrected[u.enText], !fix.isEmpty else { return nil }
+        return fix
+    }
+
+    /// Ask ChatGPT to fix grammar and usage in each newly finished English sentence.
+    private func correctFinished() {
+        guard Prefs.correctOn, ChatGPTStore.connected else { return }
+        let setting = settingDescription
+        let model = UserDefaults.standard.string(forKey: Prefs.chatgptModel).flatMap { $0.isEmpty ? nil : $0 } ?? "gpt-6-luna"
+        let spoken = utterances.filter { !$0.enText.isEmpty }
+        for (i, u) in spoken.enumerated().suffix(6) {
+            let key = u.enText
+            guard u.lang == Lang.en, u.ended, !u.en.contains(where: { !$0.isFinal }),
+                  corrected[key] == nil, !correcting.contains(key),
+                  key.split(separator: " ").count >= 2 else { continue }
+            correcting.insert(key)
+            let context = spoken[max(0, i - 2)..<i].map(\.enText)
+            let prompt = buildCorrectPrompt(setting: setting, context: context, text: key)
+            Task { [weak self] in
+                var out = ""
+                do {
+                    for try await delta in ChatGPTClient.streamText(model: model, instructions: correctInstructions,
+                                                                    userText: prompt) {
+                        out += delta
+                    }
+                    if self?.correcting.contains(key) == true {
+                        self?.corrected[key] = parseCorrection(original: key, output: out) ?? ""
+                    }
+                } catch {
+                    // No correction for this one.
+                }
+                self?.correcting.remove(key)
             }
         }
     }

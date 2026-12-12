@@ -49,6 +49,7 @@ fun SettingsScreen(onDone: () -> Unit, onSignIn: (String) -> Unit) {
     var terms by remember { mutableStateOf(Prefs.terms) }
     var suggestOn by remember { mutableStateOf(Prefs.suggestOn) }
     var polishOn by remember { mutableStateOf(Prefs.polishOn) }
+    var correctOn by remember { mutableStateOf(Prefs.correctOn) }
     var autoSpeak by remember { mutableStateOf(Prefs.autoSpeak) }
     var autoMinutes by remember { mutableStateOf(Prefs.autoMinutes) }
     var model by remember { mutableStateOf(Prefs.model) }
@@ -111,6 +112,7 @@ fun SettingsScreen(onDone: () -> Unit, onSignIn: (String) -> Unit) {
             if (connected) {
                 SwitchRow("建议回答", suggestOn) { suggestOn = it; Prefs.suggestOn = it }
                 SwitchRow("精修翻译", polishOn) { polishOn = it; Prefs.polishOn = it }
+                SwitchRow("英文纠错（显示正确完整的说法）", correctOn) { correctOn = it; Prefs.correctOn = it }
                 SwitchRow("自动朗读我说的话", autoSpeak) { autoSpeak = it; Prefs.autoSpeak = it }
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text("已连接", Modifier.weight(1f))

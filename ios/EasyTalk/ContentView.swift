@@ -131,7 +131,8 @@ struct ContentView: View {
                                 ParagraphView(big: session.text(u, in: session.mine),
                                               small: session.text(u, in: session.theirs),
                                               speaker: session.distinctSpeakers > 1 ? session.speakerName(u.speaker) : nil,
-                                              pending: u.hasPending, fontSize: fontSize, mineOnly: mineOnly)
+                                              pending: u.hasPending, fontSize: fontSize, mineOnly: mineOnly,
+                                              fix: session.correction(for: u))
                                     .contextMenu { captionMenu(u) }
                             } else {
                                 bubble(u)
@@ -259,7 +260,8 @@ struct ContentView: View {
             secondary: isMe ? inMine : inTheirs,
             pending: u.hasPending,
             onTag: { session.toggleMe(u.speaker) },
-            onSpeak: speak
+            onSpeak: speak,
+            fix: session.correction(for: u)
         )
     }
 
@@ -405,6 +407,7 @@ struct BubbleView: View {
     let pending: Bool
     let onTag: () -> Void
     let onSpeak: (() -> Void)?
+    var fix: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -439,6 +442,7 @@ struct BubbleView: View {
                         .autoDirection(primary)
                 }
             }
+            if let fix { FixView(text: fix, size: 16) }
         }
         .opacity(pending ? 0.8 : 1)
         .padding(12)
@@ -456,6 +460,7 @@ struct ParagraphView: View {
     let pending: Bool
     let fontSize: Double
     let mineOnly: Bool
+    var fix: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -472,9 +477,27 @@ struct ParagraphView: View {
                     .foregroundStyle(Color.englishText)
                     .autoDirection(small)
             }
+            if !mineOnly, let fix { FixView(text: fix, size: fontSize * 0.62) }
             Divider().padding(.top, 6)
         }
         .opacity(pending ? 0.8 : 1)
+    }
+}
+
+/// ChatGPT's correct, complete version of an English sentence.
+struct FixView: View {
+    let text: String
+    let size: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("✏️ 正确说法").font(.caption2).foregroundStyle(.green)
+            Text(text).font(.system(size: size)).textSelection(.enabled)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .leading) { Rectangle().fill(.green).frame(width: 3) }
     }
 }
 

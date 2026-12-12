@@ -284,6 +284,7 @@ private fun Bubble(u: Utterance, onAsk: (AskItem) -> Unit, onRename: (String) ->
             if (small.isNotEmpty() && small != big) {
                 Text(small, fontSize = 15.sp, color = EnglishBlue, lineHeight = 21.sp)
             }
+            s.correction(u)?.let { FixBox(it, 15f) }
             if (u.hasPending) {
                 Text("…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -315,9 +316,27 @@ private fun Paragraph(u: Utterance, fontSize: Float, onAsk: (AskItem) -> Unit, o
             if (!Ui.mineOnly && small.isNotEmpty() && small != big) {
                 Text(small, fontSize = (fontSize * 0.62f).sp, color = EnglishBlue, lineHeight = (fontSize * 0.85f).sp)
             }
+            if (!Ui.mineOnly) s.correction(u)?.let { FixBox(it, fontSize * 0.62f) }
             HorizontalDivider(Modifier.padding(top = 8.dp))
         }
         CaptionMenu(menu, { menu = false }, u, onAsk, onRename)
+    }
+}
+
+/** ChatGPT's correct, complete version of an English sentence. */
+@Composable
+private fun FixBox(text: String, size: Float) {
+    val green = androidx.compose.ui.graphics.Color(0xFF16A34A)
+    Column(
+        Modifier
+            .padding(top = 4.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(green.copy(alpha = 0.10f))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Text("✏️ 正确说法", fontSize = 11.sp, color = green)
+        Text(text, fontSize = size.sp, lineHeight = (size * 1.4f).sp)
     }
 }
 
@@ -336,6 +355,9 @@ private fun CaptionMenu(open: Boolean, onClose: () -> Unit, u: Utterance, onAsk:
             DropdownMenuItem(text = { Text("复制原文和翻译") }, onClick = {
                 clipboard.setText(AnnotatedString("$original\n$translated")); onClose()
             })
+        }
+        s.correction(u)?.let { fix ->
+            DropdownMenuItem(text = { Text("复制正确说法") }, onClick = { clipboard.setText(AnnotatedString(fix)); onClose() })
         }
         DropdownMenuItem(text = { Text("询问 ChatGPT") }, onClick = { onClose(); onAsk(s.askItem(u)) })
         if (!s.me.contains(u.speaker)) {

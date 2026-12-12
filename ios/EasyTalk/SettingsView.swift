@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.chatgptModel) private var chatgptModel = ""
     @AppStorage(Prefs.suggestEnabled) private var suggestOn = true
     @AppStorage(Prefs.polishEnabled) private var polishOn = true
+    @AppStorage(Prefs.correctEnabled) private var correctOn = true
     @AppStorage(Prefs.autoMinutes) private var autoMinutes = true
     @AppStorage(LangPrefs.mineKey) private var myLang = Lang.zh.rawValue
     @AppStorage(LangPrefs.theirsKey) private var theirLang = Lang.en.rawValue
@@ -64,6 +65,7 @@ struct SettingsView: View {
                     if let rec = chatgpt, rec.hasTokens, rec.planGranted {
                         Toggle("建议回答", isOn: $suggestOn)
                         Toggle("精修翻译", isOn: $polishOn)
+                        Toggle("英文纠错（显示正确完整的说法）", isOn: $correctOn)
                         LabeledContent("已连接", value: rec.email ?? "ChatGPT")
                         Picker("模型", selection: $chatgptModel) {
                             ForEach(models, id: \.self) { Text($0).tag($0) }
@@ -119,6 +121,7 @@ struct SettingsView: View {
             }
             .navigationTitle("设置")
             .onAppear(perform: ensureModel)
+            .task { await refreshModels() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -145,6 +148,15 @@ struct SettingsView: View {
 
     private func ensureModel() {
         if chatgptModel.isEmpty, let first = models.first { chatgptModel = first }
+    }
+
+    /// The plan's model list changes as OpenAI adds models: fetch it each time
+    /// Settings opens, so new ones show up without signing in again.
+    private func refreshModels() async {
+        guard ChatGPTStore.connected,
+              let list = try? await ChatGPTClient.listModels(), !list.isEmpty else { return }
+        modelsCSV = list.joined(separator: ",")
+        ensureModel()
     }
 
     private func connect() async {

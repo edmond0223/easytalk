@@ -284,6 +284,30 @@ def test_polish(client, monkeypatch):
     assert r.status_code == 200 and "Cantonese" in seen["instructions"]
 
 
+def test_correct(client, monkeypatch):
+    seen = {}
+    reply = {"out": "Yesterday I went to the store to buy some garlic."}
+
+    def fake_stream(*, model, instructions, user_text, **kw):
+        seen.update(instructions=instructions, user_text=user_text)
+        yield reply["out"]
+
+    monkeypatch.setattr(appmod.cp, "stream_text", fake_stream)
+    monkeypatch.setattr(appmod, "_suggest_model", lambda: "gpt-test")
+    assert client.post("/api/correct", json={"text": "x"}).status_code == 401
+    login(client)
+    r = client.post("/api/correct", json={"text": "Yesterday I go to store for buy got it.",
+                                          "setting": "Grocery store", "context": ["Do you need anything?"]})
+    assert r.status_code == 200 and r.json()["text"] == "Yesterday I went to the store to buy some garlic."
+    assert "English editor" in seen["instructions"]
+    assert "FIX:\nYesterday I go to store" in seen["user_text"] and "Do you need anything?" in seen["user_text"]
+    reply["out"] = "OK"
+    assert client.post("/api/correct", json={"text": "Thank you."}).json()["text"] is None
+    reply["out"] = "thank you!"   # only case/punctuation differ
+    assert client.post("/api/correct", json={"text": "Thank you."}).json()["text"] is None
+    assert client.post("/api/correct", json={"text": "  "}).status_code == 400
+
+
 def test_tts_language(client, monkeypatch):
     calls = []
 

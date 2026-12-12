@@ -57,6 +57,9 @@ object Prefs {
     var polishOn: Boolean
         get() = bool("polishOn", true)
         set(v) = putBool("polishOn", v)
+    var correctOn: Boolean
+        get() = bool("correctOn", true)
+        set(v) = putBool("correctOn", v)
     var autoSpeak: Boolean
         get() = bool("autoSpeak", true)
         set(v) = putBool("autoSpeak", v)

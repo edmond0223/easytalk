@@ -309,6 +309,9 @@ if (typeof document !== 'undefined') {
     polishOn: store.get('et-polish', '1') === '1',
     polished: new Map(),    // original text -> { text, lang }
     polishing: new Set(),
+    correctOn: store.get('et-correct', '1') === '1',
+    corrected: new Map(),   // English original -> corrected sentence ('' = already fine)
+    correcting: new Set(),
     spoken: new Set(),
     muted: false,           // mic sends silence while we speak
     typed: [],              // typed messages: { after, orig, trans, target, pending, error }
@@ -461,7 +464,7 @@ if (typeof document !== 'undefined') {
         const small = htmlIn(u, state.theirs);
         if (!big && !small) continue;
         const who = speakers.size > 1 ? `<div class="who" data-rename="${escapeHtml(u.speaker)}" title="点一下改名">${escapeHtml(speakerName(u.speaker))}</div>` : '';
-        html += `<div class="para" data-i="${shownUtts.length}"><button class="more" aria-label="更多">⋯</button>${who}<div class="zh" dir="auto">${big}</div><div class="en" dir="auto">${small}</div></div>`;
+        html += `<div class="para" data-i="${shownUtts.length}"><button class="more" aria-label="更多">⋯</button>${who}<div class="zh" dir="auto">${big}</div>${fixAfter(u, state.mine)}<div class="en" dir="auto">${small}</div>${fixAfter(u, state.theirs)}</div>`;
         shownUtts.push(u);
       }
     }
@@ -480,8 +483,8 @@ if (typeof document !== 'undefined') {
       // The other person's words: their language small, mine big.
       // My words: their language big (to show or play to them), mine small.
       html += `<div class="utt ${isMe ? 'me' : 'them'}" data-i="${shownUtts.length}"><div class="utt-head">${tag}${say}<button class="more" aria-label="更多">⋯</button></div>`
-        + (isMe ? `<div class="big" dir="auto">${inTheirs}</div><div class="small" dir="auto">${inMine}</div>`
-                : `<div class="en" dir="auto">${inTheirs}</div><div class="zh" dir="auto">${inMine}</div>`)
+        + (isMe ? `<div class="big" dir="auto">${inTheirs}</div>${fixAfter(u, state.theirs)}<div class="small" dir="auto">${inMine}</div>${fixAfter(u, state.mine)}`
+                : `<div class="en" dir="auto">${inTheirs}</div>${fixAfter(u, state.theirs)}<div class="zh" dir="auto">${inMine}</div>${fixAfter(u, state.mine)}`)
         + '</div>';
       shownUtts.push(u);
     }
@@ -490,6 +493,13 @@ if (typeof document !== 'undefined') {
     list.innerHTML = html;
     if (nearBottom) box.scrollTop = box.scrollHeight;
     $('jump').classList.toggle('hidden', nearBottom || !utts.length);
+  }
+
+  // ChatGPT's corrected English, shown under the line that holds the English original.
+  function fixAfter(u, lang) {
+    if (!state.correctOn || u.typed || u.lang !== 'en' || partIn(u, lang) !== 'orig') return '';
+    const fix = state.corrected.get(utKey(u));
+    return fix ? `<div class="fix" dir="ltr"><span class="fix-mark">✏️ 正确说法</span>${escapeHtml(fix)}</div>` : '';
   }
 
   function typedHtml(u) {
@@ -898,6 +908,7 @@ if (typeof document !== 'undefined') {
       scheduleRender();
       if (sawEnd) {
         polishFinished();
+        correctFinished();
         learnSpelled();
         maybeSuggest();
         maybeAutoSpeak();
@@ -979,6 +990,33 @@ if (typeof document !== 'undefined') {
         })
         .catch(() => { /* keep Soniox's translation */ })
         .finally(() => state.polishing.delete(key));
+    }
+  }
+
+  // After each finished English sentence, ask ChatGPT for the correct, complete version.
+  function correctFinished() {
+    if (!state.correctOn) return;
+    const spoken = currentUtts().filter((u) => utKey(u));
+    for (let i = Math.max(0, spoken.length - 6); i < spoken.length; i++) {
+      const u = spoken[i];
+      const key = utKey(u);
+      if (u.lang !== 'en' || !u.ended || u.en.some((p) => !p.final)) continue;
+      if (state.corrected.has(key) || state.correcting.has(key) || key.split(/\s+/).length < 2) continue;
+      state.correcting.add(key);
+      const context = spoken.slice(Math.max(0, i - 2), i).map(utKey);
+      api('/api/correct', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: key, setting: polishSetting(), context }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && state.correcting.has(key)) {
+            state.corrected.set(key, d.text || '');
+            if (d.text) scheduleRender();
+          }
+        })
+        .catch(() => { /* no correction */ })
+        .finally(() => state.correcting.delete(key));
     }
   }
 
@@ -1074,6 +1112,8 @@ if (typeof document !== 'undefined') {
     state.lastSuggestedKey = '';
     state.polished.clear();
     state.polishing.clear();
+    state.corrected.clear();
+    state.correcting.clear();
     state.spoken.clear();
     state.typed = [];
     $('suggest').classList.add('hidden');
@@ -1698,6 +1738,7 @@ if (typeof document !== 'undefined') {
     $('lang-theirs').value = state.theirs;
     fillLangList();
     $('polish-on').checked = state.polishOn;
+    $('correct-on').checked = state.correctOn;
     const dlg = $('lang-dialog');
     if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
   });
@@ -1724,6 +1765,8 @@ if (typeof document !== 'undefined') {
     store.set('et-mine', state.mine);
     store.set('et-theirs', state.theirs);
     store.set('et-polish', state.polishOn ? '1' : '0');
+    state.correctOn = $('correct-on').checked;
+    store.set('et-correct', state.correctOn ? '1' : '0');
     updateLangButton();
     renderPhrases();
     render();

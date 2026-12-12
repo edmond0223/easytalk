@@ -27,7 +27,8 @@ from .keychain import PASSCODE_ACCOUNT, SONIOX_ACCOUNT, KeychainError, read_secr
 from .suggest import (BUILTIN_PHRASES, LANGS, SCENES, VOICE_CODES, ask_instructions, build_ask_text,
                       parse_typed, typed_instructions,
                       build_polish_text, build_user_text, instructions, lang_pair, parse_line,
-                      phrases_request, polish_instructions, minutes_instructions, build_minutes_text)
+                      phrases_request, polish_instructions, minutes_instructions, build_minutes_text,
+                      correct_instructions, build_correct_text, parse_correct)
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
@@ -382,6 +383,36 @@ async def polish(request: Request) -> JSONResponse:
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=_friendly_error(exc)) from None
     return JSONResponse({"text": out.strip(), "model": model})
+
+
+# ------------------------------------------------------------------ English correction
+
+@app.post("/api/correct")
+async def correct(request: Request) -> JSONResponse:
+    """ChatGPT's corrected version of one finished English sentence (null when it was fine)."""
+    _require_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bad json") from None
+    text = " ".join(str(body.get("text") or "").split())
+    if not text:
+        raise HTTPException(status_code=400, detail="没有要修改的句子")
+    setting = " ".join(str(body.get("setting") or "Everyday conversation in Canada.").split())[:300]
+    context = body.get("context") if isinstance(body.get("context"), list) else []
+    user_text = build_correct_text(setting, context, text)
+    prompt_instructions = correct_instructions()
+
+    def run() -> tuple[str, str]:
+        model = _suggest_model()
+        return model, "".join(cp.stream_text(model=model, instructions=prompt_instructions,
+                                              user_text=user_text))
+
+    try:
+        model, out = await asyncio.to_thread(run)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=_friendly_error(exc)) from None
+    return JSONResponse({"text": parse_correct(text, out), "model": model})
 
 
 # ------------------------------------------------------------------ quick phrases

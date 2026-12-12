@@ -93,6 +93,8 @@ object Session {
         private set
     val typed = mutableStateListOf<TypedEntry>()
     val polished = mutableStateMapOf<String, String>()
+    /** ChatGPT's corrected English, keyed by the English sentence ("" = it was already fine). */
+    val corrected = mutableStateMapOf<String, String>()
     /** Language pair, fixed for the length of a listening session. */
     var mine by mutableStateOf(Prefs.mine)
         private set
@@ -105,6 +107,7 @@ object Session {
 
     private val polishedLang = HashMap<String, Lang>()
     private val polishing = HashSet<String>()
+    private val correcting = HashSet<String>()
     private val spokenKeys = HashSet<String>()
     private val speakerNumbers = HashMap<String, Int>()
     private val finals = ArrayList<Token>()
@@ -351,6 +354,7 @@ object Session {
         rebuild()
         if (sawEnd) {
             polishFinished()
+            correctFinished()
             learnSpelled()
             if (mode == Mode.CHAT) {
                 maybeSuggest()
@@ -405,11 +409,46 @@ object Session {
         polished.clear()
         polishedLang.clear()
         polishing.clear()
+        corrected.clear()
+        correcting.clear()
         spokenKeys.clear()
         typed.clear()
         meetingId = null
         utterances = emptyList()
         status = "未开始"
+    }
+
+    // ------------------------------------------------------------ English correction
+
+    /** The correct, complete version of an English sentence, when ChatGPT changed something. */
+    fun correction(u: Utterance): String? {
+        if (!Prefs.correctOn || u.lang?.code != "en") return null
+        return corrected[u.enText]?.takeIf { it.isNotEmpty() }
+    }
+
+    /** Ask ChatGPT to fix grammar and usage in each newly finished English sentence. */
+    private fun correctFinished() {
+        if (!Prefs.correctOn || !ChatGPTStore.connected) return
+        val setting = settingDescription
+        val spoken = utterances.filter { it.enText.isNotEmpty() }
+        for (i in maxOf(0, spoken.size - 6) until spoken.size) {
+            val u = spoken[i]
+            val key = u.enText
+            if (u.lang?.code != "en" || !u.ended || u.en.any { !it.isFinal }) continue
+            if (corrected.containsKey(key) || correcting.contains(key) || key.split(' ').size < 2) continue
+            correcting.add(key)
+            val context = spoken.subList(maxOf(0, i - 2), i).map { it.enText }
+            val prompt = buildCorrectPrompt(setting, context, key)
+            scope.launch {
+                try {
+                    val out = ChatGPTClient.complete(Prefs.model, CORRECT_INSTRUCTIONS, prompt)
+                    if (correcting.contains(key)) corrected[key] = parseCorrection(key, out) ?: ""
+                } catch (e: Exception) {
+                    // No correction for this one.
+                }
+                correcting.remove(key)
+            }
+        }
     }
 
     // ------------------------------------------------------------ polished translation
